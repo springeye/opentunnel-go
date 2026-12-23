@@ -5,12 +5,15 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/springeye/opentunnel-go/internal/limits"
 	"github.com/springeye/opentunnel-go/internal/service"
@@ -236,15 +239,19 @@ func TestRefusesNewIssuanceWhileBacklogFull(t *testing.T) {
 	st := openStore(t)
 	srv, svc, _ := limitsServer(t, st, "", 0, 0, 5, 5, 1)
 
-	// Two tunnels in `issuing`: over the limit of 1 (the local CA's
-	// equivalent of upstream's pending certificate jobs).
+	// Two pending certificate jobs: over the limit of 1. M7 counts
+	// the backlog from the jobs table's pending rows, like upstream
+	// (previously the tunnels.issuing column, a local-CA stand-in).
 	for i := 0; i < 2; i++ {
-		created, err := svc.Create(t.Context())
-		if err != nil {
-			t.Fatalf("create: %v", err)
-		}
-		if _, err := svc.BindCertificate(t.Context(), created.Info.ID, created.Token, tunnelCSR(t, created.Info.Hostname)); err != nil {
-			t.Fatalf("bind: %v", err)
+		if _, err := st.AddJob(context.Background(), store.Job{
+			CertificateID: fmt.Sprintf("cert_backlog-%d", i),
+			TunnelID:      "backlog",
+			Kind:          store.JobIssue,
+			Identifiers:   []string{"backlog.localhost"},
+			CSR:           "x",
+			CreatedAtMS:   time.Now().UnixMilli(),
+		}, time.Now().UnixMilli()); err != nil {
+			t.Fatalf("add job: %v", err)
 		}
 	}
 	status, retry, body := createLimits(t, srv, nil)
@@ -267,5 +274,13 @@ func TestRefusesNewIssuanceWhileBacklogFull(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != 404 {
 		t.Fatalf("GET = %d, want 404", resp.StatusCode)
+	}
+	// A bind (a new certificate) is refused with the same 503.
+	created, err := svc.Create(context.Background())
+	if err != nil {
+		t.Fatalf("create via service: %v", err)
+	}
+	if status, _, body := bindCSR(t, srv, created.Info.ID, created.Token, tunnelCSR(t, created.Info.Hostname)); status != 503 {
+		t.Fatalf("bind while backlogged = %d, body %v, want 503", status, body)
 	}
 }

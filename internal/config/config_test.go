@@ -145,3 +145,28 @@ func TestInvalidValues(t *testing.T) {
 		})
 	}
 }
+
+// ADMIN_LISTEN defaults to off; enabling it without ADMIN_TOKEN is
+// rejected (M7).
+func TestAdminConsoleConfig(t *testing.T) {
+	cfg, err := Load([]string{})
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.AdminListen != "off" {
+		t.Errorf("AdminListen = %q, want off", cfg.AdminListen)
+	}
+	if cfg.LogRingLevel != "info" {
+		t.Errorf("LogRingLevel = %q, want info", cfg.LogRingLevel)
+	}
+	if _, err := Load([]string{"-admin-listen", ":9090"}); err == nil {
+		t.Error("ADMIN_LISTEN without ADMIN_TOKEN must be rejected")
+	}
+	cfg, err = Load([]string{"-admin-listen", ":9090", "-admin-token", "e2eadmin", "-log-ring-level", "debug"})
+	if err != nil {
+		t.Fatalf("Load with token: %v", err)
+	}
+	if cfg.AdminListen != ":9090" || cfg.AdminToken != "e2eadmin" || cfg.LogRingLevel != "debug" {
+		t.Errorf("admin config = %q/%q/%q", cfg.AdminListen, cfg.AdminToken, cfg.LogRingLevel)
+	}
+}
