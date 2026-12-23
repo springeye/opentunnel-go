@@ -154,3 +154,9 @@ tests execute there too.
 
 - English Conventional Commits (`feat:`, `fix:`, `docs:`, `ci:`, `chore:`, `refactor:`, `test:`).
 - **Never `git push` without explicit user approval.** No remote is configured in M0.
+- **Never commit real user information.** Domains, IPs, DNS provider
+  names with real accounts, account IDs, keys, tokens, and emails must
+  never appear in a commit (including in history). Use environment
+  variables or neutral placeholders (`tunnel.example.com`,
+  `example-key`) instead. Self-check the diff for such information
+  before every commit.
