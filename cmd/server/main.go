@@ -22,10 +22,13 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/springeye/opentunnel-go/internal/acme"
 	"github.com/springeye/opentunnel-go/internal/bridge"
 	"github.com/springeye/opentunnel-go/internal/cert"
 	"github.com/springeye/opentunnel-go/internal/config"
+	"github.com/springeye/opentunnel-go/internal/dns"
 	"github.com/springeye/opentunnel-go/internal/httpapi"
+	"github.com/springeye/opentunnel-go/internal/jobs"
 	"github.com/springeye/opentunnel-go/internal/limits"
 	"github.com/springeye/opentunnel-go/internal/logging"
 	"github.com/springeye/opentunnel-go/internal/relay"
@@ -72,23 +75,54 @@ func run() error {
 	}
 	defer st.Close()
 
-	// The insecure local test CA (upstream: a loud warning, since
-	// anyone with the database can mint trusted certificates).
-	if cfg.Issuer != "local" {
+	// The issuer: the insecure local test CA (ISSUER=local) or
+	// standard ACME issuance (ISSUER=acme, M6).
+	tunnels := service.NewService(st, cfg.Domain)
+	var runner *jobs.Runner
+	switch cfg.Issuer {
+	case "local":
+		// Anyone with the database can mint certificates its clients
+		// trust; upstream warns just as loudly.
+		logger.Warn("using the INSECURE local test CA to sign certificates")
+		ca, err := cert.LoadLocalCA(ctx, st, cfg.LocalCAValidityDays)
+		if err != nil {
+			return err
+		}
+		if err := writeLocalCAFile(cfg.LocalCAFile, ca.CertificatePEM()); err != nil {
+			return err
+		}
+		logger.Info("local CA certificate written", "path", cfg.LocalCAFile)
+		tunnels.SetIssuer(ca)
+	case "acme":
+		provider, err := dns.NewProvider(cfg.DNSProvider, cfg.DNSHook, cfg.ChallTestSrvURL,
+			cfg.CloudflareZoneID, cfg.CloudflareAPIToken)
+		if err != nil {
+			return err
+		}
+		accountKeyJWK, err := loadAccountKeyJWK(ctx, st, cfg.ACMEAccountKeyJWK)
+		if err != nil {
+			return err
+		}
+		client, err := acme.New(acme.Config{
+			Directory:             cfg.ACMEURL,
+			Email:                 cfg.ACMEEmail,
+			EABKid:                cfg.ACMEEABKid,
+			EABHMACKey:            cfg.ACMEEABHMACKey,
+			AccountKeyJWK:         accountKeyJWK,
+			CABundle:              cfg.ACMECABundle,
+			DNSPropagationTimeout: time.Duration(cfg.ACMEDNSPropagationTimeoutMS) * time.Millisecond,
+			AuthorizationPoll:     time.Duration(cfg.ACMEPollIntervalMS) * time.Millisecond,
+			OrderPoll:             time.Duration(cfg.ACMEPollIntervalMS) * time.Millisecond,
+		}, provider)
+		if err != nil {
+			return err
+		}
+		logger.Info("standard ACME issuance enabled", "directory", cfg.ACMEURL, "dns", cfg.DNSProvider)
+		runner = jobs.NewRunner(st, tunnels, client, cfg.IssuanceConcurrency, int64(cfg.IssuanceRetryDelayMS), cfg.Domain)
+		go runner.Run(ctx)
+	default:
 		return fmt.Errorf("unsupported ISSUER %q", cfg.Issuer)
 	}
-	logger.Warn("using the INSECURE local test CA to sign certificates")
-	ca, err := cert.LoadLocalCA(ctx, st, cfg.LocalCAValidityDays)
-	if err != nil {
-		return err
-	}
-	if err := writeLocalCAFile(cfg.LocalCAFile, ca.CertificatePEM()); err != nil {
-		return err
-	}
-	logger.Info("local CA certificate written", "path", cfg.LocalCAFile)
-
-	tunnels := service.NewService(st, cfg.Domain)
-	tunnels.SetIssuer(ca)
 	tunnels.StartRenewalScan(ctx)
 	bridges := bridge.NewManager(st)
 	bridges.SetBufferedLimit(cfg.BufferedBytesLimit)
@@ -116,18 +150,37 @@ func run() error {
 	api.SetBridges(bridges)
 	api.SetLimits(limiter)
 
-	// The API domain's certificate: explicit files win, otherwise the
-	// local CA signs a key generated at startup (upstream serves the
-	// domain certificate through the same issuance jobs; the local
-	// path needs no persistence, since clients trust the CA file).
+	// The API domain's certificate: explicit files win; ISSUER=local
+	// signs a key generated at startup with the local CA; ISSUER=acme
+	// issues through the same jobs, serving the stored certificate
+	// once issued (upstream serves the domain certificate through the
+	// same issuance jobs; the local path needs no persistence, since
+	// clients trust the CA file).
 	serverCert := &cert.ServerCertificate{}
 	tlsConfig := &tls.Config{
-		MinVersion:         tls.VersionTLS12,
-		GetCertificate:     func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return serverCert.Certificate(), nil },
-		NextProtos:         []string{"h2", "http/1.1"},
+		MinVersion:     tls.VersionTLS12,
+		GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return serverCert.Certificate(), nil },
+		NextProtos:     []string{"h2", "http/1.1"},
 	}
-	if err := installAPICertificate(cfg, ca, serverCert); err != nil {
-		return err
+	switch {
+	case cfg.TLSCertFile != "":
+		if err := installAPICertificateFromFiles(cfg, serverCert); err != nil {
+			return err
+		}
+	case cfg.Issuer == "acme":
+		// The API domain's certificate goes through the same jobs,
+		// renewed 30 days before expiry (upstream ServerCertificates).
+		serverCerts := jobs.NewServerCertificates(st, cfg.Domain, serverCert)
+		runner.SetServerCertificates(serverCerts)
+		go serverCerts.Run(ctx)
+	default:
+		ca, err := cert.LoadLocalCA(ctx, st, cfg.LocalCAValidityDays)
+		if err != nil {
+			return err
+		}
+		if err := installAPICertificate(cfg, ca, serverCert); err != nil {
+			return err
+		}
 	}
 
 	relayServer := relay.NewServer(cfg.Domain, bridges, tlsConfig, api.Handler(), logger)
@@ -188,24 +241,51 @@ func run() error {
 }
 
 // installAPICertificate installs the API domain's certificate on the
-// resolver: TLS_CERT_FILE/TLS_KEY_FILE when given, otherwise a fresh
-// key signed by the local CA.
-func installAPICertificate(cfg *config.Config, ca *cert.LocalCa, resolver *cert.ServerCertificate) error {
-	if cfg.TLSCertFile != "" {
-		chain, err := os.ReadFile(cfg.TLSCertFile)
-		if err != nil {
-			return err
-		}
-		key, err := os.ReadFile(cfg.TLSKeyFile)
-		if err != nil {
-			return err
-		}
-		if err := resolver.Install(string(chain), string(key)); err != nil {
-			return err
-		}
-		slog.Info("serving the configured certificate for the API domain")
-		return nil
+// resolver from TLS_CERT_FILE/TLS_KEY_FILE when given.
+func installAPICertificateFromFiles(cfg *config.Config, resolver *cert.ServerCertificate) error {
+	chain, err := os.ReadFile(cfg.TLSCertFile)
+	if err != nil {
+		return err
 	}
+	key, err := os.ReadFile(cfg.TLSKeyFile)
+	if err != nil {
+		return err
+	}
+	if err := resolver.Install(string(chain), string(key)); err != nil {
+		return err
+	}
+	slog.Info("serving the configured certificate for the API domain")
+	return nil
+}
+
+// loadAccountKeyJWK reads the ACME account key: the environment's
+// preset first, else the stored one, else a freshly generated one that
+// is stored so the same account is reused across restarts.
+func loadAccountKeyJWK(ctx context.Context, st *store.Store, preset string) (string, error) {
+	if preset != "" {
+		return preset, nil
+	}
+	const metaKey = "acme_account_key_jwk"
+	stored, found, err := st.GetMeta(ctx, metaKey)
+	if err != nil {
+		return "", err
+	}
+	if found && stored != "" {
+		return stored, nil
+	}
+	jwk, err := acme.GenerateAccountJWK()
+	if err != nil {
+		return "", err
+	}
+	if err := st.SetMeta(ctx, metaKey, jwk); err != nil {
+		return "", err
+	}
+	return jwk, nil
+}
+
+// installAPICertificate signs a fresh key with the local CA for the
+// API domain (the ISSUER=local path).
+func installAPICertificate(cfg *config.Config, ca *cert.LocalCa, resolver *cert.ServerCertificate) error {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		return err

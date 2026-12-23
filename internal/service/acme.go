@@ -18,6 +18,10 @@ import (
 // abandon path recognizes it.
 const persistFailed = "Failed to persist certificate state: tunnel or certificate not found"
 
+// PersistFailedMessage is persistFailed for the job runner's abandon
+// check.
+const PersistFailedMessage = persistFailed
+
 // QueueFunc enqueues one issuance job (a bind's first issuance, a
 // renewal, or the server's own). certificateID is unique per job.
 type QueueFunc func(ctx context.Context, tunnelID, certificateID, kind string, identifiers []string, csr string) error

@@ -74,6 +74,25 @@ type Config struct {
 	// machine holds in memory at once, both directions (upstream
 	// BUFFERED_BYTES_LIMIT, 256 MiB).
 	BufferedBytesLimit int
+
+	// ACME configuration (upstream config.rs ACME_* / DNS_* /
+	// ISSUANCE_CONCURRENCY / ISSUANCE_RETRY_DELAY_MS). Used when
+	// Issuer is "acme".
+	ACMEURL                      string
+	ACMEEmail                    string
+	ACMEEABKid                   string
+	ACMEEABHMACKey               string
+	ACMEAccountKeyJWK            string
+	ACMECABundle                 string
+	ACMEDNSPropagationTimeoutMS  int
+	ACMEPollIntervalMS           int
+	DNSProvider                  string
+	DNSHook                      string
+	ChallTestSrvURL              string
+	CloudflareZoneID             string
+	CloudflareAPIToken           string
+	IssuanceConcurrency          int
+	IssuanceRetryDelayMS         int
 }
 
 // envOr returns the environment variable value or the fallback.
@@ -110,6 +129,22 @@ func Load(args []string) (*Config, error) {
 		IssuanceBacklogLimit:    200,
 		TrustedProxyRanges:      "",
 		BufferedBytesLimit:      256 * 1024 * 1024,
+
+		ACMEURL:                     envOr("ACME_URL", "https://acme-v02.api.letsencrypt.org/directory"),
+		ACMEEmail:                   envOr("ACME_EMAIL", ""),
+		ACMEEABKid:                  envOr("ACME_EAB_KID", ""),
+		ACMEEABHMACKey:              envOr("ACME_EAB_HMAC_KEY", ""),
+		ACMEAccountKeyJWK:           envOr("ACME_ACCOUNT_KEY_JWK", ""),
+		ACMECABundle:                envOr("ACME_CA_BUNDLE", ""),
+		ACMEDNSPropagationTimeoutMS: 10_000,
+		ACMEPollIntervalMS:          5_000,
+		DNSProvider:                 envOr("DNS_PROVIDER", "cloudflare"),
+		DNSHook:                     envOr("DNS_HOOK", ""),
+		ChallTestSrvURL:             envOr("CHALLTESTSRV_URL", ""),
+		CloudflareZoneID:            envOr("CLOUDFLARE_ZONE_ID", ""),
+		CloudflareAPIToken:          envOr("CLOUDFLARE_API_TOKEN", ""),
+		IssuanceConcurrency:         4,
+		IssuanceRetryDelayMS:        15_000,
 	}
 	if v := envOr("LOCAL_CA_VALIDITY_DAYS", ""); v != "" {
 		n, err := strconv.Atoi(v)
@@ -140,6 +175,10 @@ func Load(args []string) (*Config, error) {
 		{"ISSUANCE_RATE_BURST", &cfg.IssuanceRateBurst},
 		{"ISSUANCE_BACKLOG_LIMIT", &cfg.IssuanceBacklogLimit},
 		{"BUFFERED_BYTES_LIMIT", &cfg.BufferedBytesLimit},
+		{"ACME_DNS_PROPAGATION_TIMEOUT_MS", &cfg.ACMEDNSPropagationTimeoutMS},
+		{"ACME_POLL_INTERVAL_MS", &cfg.ACMEPollIntervalMS},
+		{"ISSUANCE_CONCURRENCY", &cfg.IssuanceConcurrency},
+		{"ISSUANCE_RETRY_DELAY_MS", &cfg.IssuanceRetryDelayMS},
 	} {
 		if err := intEnv(e.key, e.dst); err != nil {
 			return nil, err
@@ -171,6 +210,21 @@ func Load(args []string) (*Config, error) {
 	fs.IntVar(&cfg.IssuanceBacklogLimit, "issuance-backlog-limit", cfg.IssuanceBacklogLimit, "issuances in flight before new ones are refused (ISSUANCE_BACKLOG_LIMIT)")
 	fs.StringVar(&cfg.TrustedProxyRanges, "trusted-proxy-ranges", cfg.TrustedProxyRanges, "CIDRs whose CF-Connecting-IP names the client; off trusts none (TRUSTED_PROXY_RANGES)")
 	fs.IntVar(&cfg.BufferedBytesLimit, "buffered-bytes-limit", cfg.BufferedBytesLimit, "bytes of connection data held in memory at once (BUFFERED_BYTES_LIMIT)")
+	fs.StringVar(&cfg.ACMEURL, "acme-url", cfg.ACMEURL, "ACME directory URL (ACME_URL)")
+	fs.StringVar(&cfg.ACMEEmail, "acme-email", cfg.ACMEEmail, "ACME account contact (ACME_EMAIL)")
+	fs.StringVar(&cfg.ACMEEABKid, "acme-eab-kid", cfg.ACMEEABKid, "external account binding key ID (ACME_EAB_KID)")
+	fs.StringVar(&cfg.ACMEEABHMACKey, "acme-eab-hmac-key", cfg.ACMEEABHMACKey, "external account binding HMAC key (ACME_EAB_HMAC_KEY)")
+	fs.StringVar(&cfg.ACMEAccountKeyJWK, "acme-account-key-jwk", cfg.ACMEAccountKeyJWK, "the account key as a P-256 private JWK (ACME_ACCOUNT_KEY_JWK)")
+	fs.StringVar(&cfg.ACMECABundle, "acme-ca-bundle", cfg.ACMECABundle, "extra PEM roots for the ACME server (ACME_CA_BUNDLE)")
+	fs.IntVar(&cfg.ACMEDNSPropagationTimeoutMS, "acme-dns-propagation-timeout-ms", cfg.ACMEDNSPropagationTimeoutMS, "wait for public resolvers to see the TXT records; 0 skips (ACME_DNS_PROPAGATION_TIMEOUT_MS)")
+	fs.IntVar(&cfg.ACMEPollIntervalMS, "acme-poll-interval-ms", cfg.ACMEPollIntervalMS, "pause between authorization polls in ms (ACME_POLL_INTERVAL_MS)")
+	fs.StringVar(&cfg.DNSProvider, "dns-provider", cfg.DNSProvider, "DNS-01 record provider: cloudflare|exec|challtestsrv (DNS_PROVIDER)")
+	fs.StringVar(&cfg.DNSHook, "dns-hook", cfg.DNSHook, "executable that creates and deletes challenge records (DNS_HOOK)")
+	fs.StringVar(&cfg.ChallTestSrvURL, "challtestsrv-url", cfg.ChallTestSrvURL, "pebble-challtestsrv management URL (CHALLTESTSRV_URL)")
+	fs.StringVar(&cfg.CloudflareZoneID, "cloudflare-zone-id", cfg.CloudflareZoneID, "Cloudflare zone ID (CLOUDFLARE_ZONE_ID)")
+	fs.StringVar(&cfg.CloudflareAPIToken, "cloudflare-api-token", cfg.CloudflareAPIToken, "Cloudflare API token (CLOUDFLARE_API_TOKEN)")
+	fs.IntVar(&cfg.IssuanceConcurrency, "issuance-concurrency", cfg.IssuanceConcurrency, "ACME orders at once; one slot is kept for renewals (ISSUANCE_CONCURRENCY)")
+	fs.IntVar(&cfg.IssuanceRetryDelayMS, "issuance-retry-delay-ms", cfg.IssuanceRetryDelayMS, "delay before the second issuance attempt in ms (ISSUANCE_RETRY_DELAY_MS)")
 
 	if err := fs.Parse(args); err != nil {
 		return nil, fmt.Errorf("parse flags: %w", err)
@@ -212,9 +266,22 @@ func (c *Config) Validate() error {
 
 	switch c.Issuer {
 	case "local":
-		// only supported issuer in M0
+		// the M3 path: an insecure local test CA
+	case "acme":
+		// standard RFC 8555 issuance (M6)
+		if c.ACMEEmail == "" {
+			return fmt.Errorf("ACME_EMAIL is required with ISSUER=acme")
+		}
+		if (c.ACMEEABKid == "") != (c.ACMEEABHMACKey == "") {
+			return fmt.Errorf("ACME_EAB_KID and ACME_EAB_HMAC_KEY must be given together")
+		}
+		switch c.DNSProvider {
+		case "cloudflare", "exec", "challtestsrv":
+		default:
+			return fmt.Errorf("invalid DNS_PROVIDER %q: must be cloudflare, exec or challtestsrv", c.DNSProvider)
+		}
 	default:
-		return fmt.Errorf("invalid ISSUER %q: only \"local\" is supported", c.Issuer)
+		return fmt.Errorf("invalid ISSUER %q: must be local or acme", c.Issuer)
 	}
 	for _, e := range []struct {
 		name  string
@@ -228,6 +295,10 @@ func (c *Config) Validate() error {
 		{"ISSUANCE_RATE_BURST", c.IssuanceRateBurst},
 		{"ISSUANCE_BACKLOG_LIMIT", c.IssuanceBacklogLimit},
 		{"BUFFERED_BYTES_LIMIT", c.BufferedBytesLimit},
+		{"ACME_DNS_PROPAGATION_TIMEOUT_MS", c.ACMEDNSPropagationTimeoutMS},
+		{"ACME_POLL_INTERVAL_MS", c.ACMEPollIntervalMS},
+		{"ISSUANCE_CONCURRENCY", c.IssuanceConcurrency},
+		{"ISSUANCE_RETRY_DELAY_MS", c.IssuanceRetryDelayMS},
 	} {
 		if e.value < 0 {
 			return fmt.Errorf("invalid %s %d: must not be negative", e.name, e.value)

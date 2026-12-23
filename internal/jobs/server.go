@@ -1,0 +1,218 @@
+// The API domain's own certificate: issued through the same jobs,
+// renewed 30 days before expiry, and served from memory (upstream
+// jobs.rs ServerCertificates).
+package jobs
+
+import (
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
+	"fmt"
+	"log/slog"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/springeye/opentunnel-go/internal/cert"
+	"github.com/springeye/opentunnel-go/internal/store"
+)
+
+// jobKeyPrefix is the meta key holding the pending server job's ID,
+// so only one job for the domain runs at a time.
+const jobKeyPrefix = "server_job:"
+
+// ServerCertificates issues and renews the API domain's certificate
+// through the job runner.
+type ServerCertificates struct {
+	store    *store.Store
+	name     string
+	resolver *cert.ServerCertificate
+
+	mu sync.Mutex
+	// requested guards Ensure's one-shot start before the loop runs.
+	requested bool
+}
+
+// NewServerCertificates wires the flow for name.
+func NewServerCertificates(st *store.Store, name string, resolver *cert.ServerCertificate) *ServerCertificates {
+	return &ServerCertificates{store: st, name: strings.ToLower(name), resolver: resolver}
+}
+
+// Load serves the stored certificate, if any (upstream load).
+func (s *ServerCertificates) Load() error {
+	stored, err := s.store.ServerCertificate(context.Background(), s.name)
+	if err != nil || stored == nil {
+		return err
+	}
+	if stored.Certificate == "" || stored.Chain == "" {
+		return nil
+	}
+	if err := s.resolver.Install(stored.Certificate+"\n"+stored.Chain, stored.PrivateKey); err != nil {
+		return err
+	}
+	slog.Info("serving the stored certificate", "domain", s.name, "expiry", stored.Expiry)
+	return nil
+}
+
+// Ensure starts issuance when there is no certificate or it is due
+// for renewal and no job is pending (upstream ensure).
+func (s *ServerCertificates) Ensure() error {
+	ctx := context.Background()
+	now := nowMS()
+	stored, err := s.store.ServerCertificate(ctx, s.name)
+	if err != nil {
+		return err
+	}
+	due := stored == nil
+	if !due && stored.Expiry != "" {
+		if expiry, err := time.Parse(time.RFC3339Nano, stored.Expiry); err == nil {
+			due = expiry.Add(-certRenewBefore).Before(time.Now())
+		}
+	}
+	if !due {
+		return nil
+	}
+	jobKey := jobKeyPrefix + s.name
+	previous, _, err := s.store.GetMeta(ctx, jobKey)
+	if err != nil {
+		return err
+	}
+	if previous != "" {
+		if pending, err := s.store.JobPending(ctx, previous); err == nil && pending {
+			return nil
+		}
+	}
+	if stored == nil {
+		keyPEM, csrPEM, err := generateKeyAndCSR(s.name)
+		if err != nil {
+			return err
+		}
+		// Another process sharing the database may have stored one
+		// first; everyone uses that one.
+		if stored, err = s.store.CreateServerCertificate(ctx, s.name, store.ServerCertificate{
+			PrivateKey: keyPEM,
+			CSR:        csrPEM,
+		}, now); err != nil {
+			return err
+		}
+	}
+	id := fmt.Sprintf("server_%s", certificateIDSuffix())
+	if ok, err := s.store.SwapMeta(ctx, jobKey, previous, id); err != nil {
+		return err
+	} else if !ok {
+		return nil // another process requested it meanwhile
+	}
+	_, err = s.store.AddJob(ctx, store.Job{
+		CertificateID: id,
+		Kind:          store.JobServer,
+		Identifiers:   []string{s.name},
+		CSR:           stored.CSR,
+		CreatedAtMS:   now,
+	}, now)
+	if err != nil {
+		return err
+	}
+	slog.Info("requested a certificate for the API domain", "domain", s.name)
+	return nil
+}
+
+// installed stores the issued certificate and serves it at once, only
+// for the CSR the job carried (upstream installed).
+func (s *ServerCertificates) installed(job *store.Job, issued *cert.Issued) error {
+	ctx := context.Background()
+	stored, err := s.store.ServerCertificate(ctx, s.name)
+	if err != nil || stored == nil {
+		return err
+	}
+	if stored.CSR != job.CSR {
+		return nil
+	}
+	if err := s.resolver.Install(issued.Certificate+"\n"+issued.Chain, stored.PrivateKey); err != nil {
+		return err
+	}
+	if err := s.store.SaveServerCertificate(ctx, s.name, store.ServerCertificate{
+		PrivateKey:  stored.PrivateKey,
+		CSR:         stored.CSR,
+		Certificate: issued.Certificate,
+		Chain:       issued.Chain,
+		Expiry:      issued.Expiry.UTC().Format("2006-01-02T15:04:05.000Z"),
+	}, nowMS()); err != nil {
+		return err
+	}
+	slog.Info("installed a new certificate for the API domain",
+		"domain", s.name, "expiry", issued.Expiry)
+	return nil
+}
+
+// Run loads, ensures and repeats: hourly once installed (which also
+// spaces out retries after a failed issuance), every ten seconds
+// until the first certificate exists (upstream run).
+func (s *ServerCertificates) Run(ctx context.Context) {
+	for {
+		if err := s.Load(); err != nil {
+			slog.Error("loading the API domain certificate failed", "err", err)
+		}
+		if err := s.Ensure(); err != nil {
+			slog.Error("ensuring the API domain certificate failed", "err", err)
+		}
+		wait := 10 * time.Second
+		if s.resolver.Certificate() != nil {
+			wait = time.Hour
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+	}
+}
+
+// certRenewBefore is when the server certificate is renewed (the
+// tunnel certificates' 30-day window; upstream RENEW_BEFORE_MS).
+const certRenewBefore = 30 * 24 * time.Hour
+
+// certificateIDSuffix is a random version 4 UUID, as upstream
+// crypto::uuid (the job ID is "server_" plus one).
+func certificateIDSuffix() string {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "00000000-0000-4000-8000-000000000000"
+	}
+	b[6] = (b[6] & 0x0f) | 0x40
+	b[8] = (b[8] & 0x3f) | 0x80
+	const hexDigits = "0123456789abcdef"
+	out := make([]byte, 0, 36)
+	for i, v := range b {
+		if i == 4 || i == 6 || i == 8 || i == 10 {
+			out = append(out, '-')
+		}
+		out = append(out, hexDigits[v>>4], hexDigits[v&0x0f])
+	}
+	return string(out)
+}
+
+// generateKeyAndCSR makes the API domain's P-256 key and CSR.
+func generateKeyAndCSR(name string) (keyPEM, csrPEM string, err error) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return "", "", err
+	}
+	keyDER, err := x509.MarshalECPrivateKey(key)
+	if err != nil {
+		return "", "", err
+	}
+	csrDER, err := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{
+		Subject:  pkix.Name{CommonName: name},
+		DNSNames: []string{name},
+	}, key)
+	if err != nil {
+		return "", "", err
+	}
+	keyPEM = string(pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER}))
+	csrPEM = string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE REQUEST", Bytes: csrDER}))
+	return keyPEM, csrPEM, nil
+}
