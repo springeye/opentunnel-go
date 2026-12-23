@@ -11,6 +11,9 @@ services:
       # is "serve"; upstream production runs "redirect" (HTTP 301 to
       # HTTPS on this port, /health still 200).
       HTTP_MODE: serve
+      # The CA certificate lands on the volume (host ./data/local-ca.pem);
+      # the bare default is ./data/local-ca.pem relative to the workdir.
+      LOCAL_CA_FILE: /data/local-ca.pem
       # ISSUER: local
     volumes:
       - ./data:/data
