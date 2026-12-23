@@ -21,3 +21,8 @@ e2e/opentunnel-*
 
 # Session scratch
 .scratch/
+
+# Local debug artifacts
+.admin-token.txt
+debug.log
+docker-compose.override.yml
