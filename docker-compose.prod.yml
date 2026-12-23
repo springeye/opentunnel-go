@@ -1,0 +1,69 @@
+# Production Compose for tunnel.example.com
+#
+# Relationship to docker-compose.yml (development):
+#   Do NOT stack the two files with `-f docker-compose.yml -f
+#   docker-compose.prod.yml`. Compose merges port lists by appending,
+#   so the overlay would re-publish 8080, which this file deliberately
+#   keeps internal (healthcheck only). Use this file standalone:
+#
+#     docker compose -f docker-compose.prod.yml up -d --build server
+#
+#   It builds the same image (same Dockerfile) as the dev compose and
+#   keeps the same ./data volume layout, so the database and the local
+#   CA file (if ever used) live in the same place. Local overrides go
+#   into a docker-compose.prod.override.yml picked up automatically by
+#   the -f file above (add it explicitly: -f docker-compose.prod.yml
+#   -f docker-compose.prod.override.yml).
+#
+# Secrets and deployment steps: see docs/deploy.md.
+
+services:
+  server:
+    build: .
+    image: opentunnel-go:prod
+    restart: unless-stopped
+    environment:
+      OPENTUNNEL_DOMAIN: ${OPENTUNNEL_DOMAIN:-tunnel.example.com}
+      LOG_LEVEL: info
+      LOG_FORMAT: json
+      DATABASE_FILE: /data/opentunnel.db
+      # Upstream production convention: /health stays 200 on 8080 and
+      # everything else 301s to HTTPS. 8080 stays bound inside the
+      # container (the image healthcheck reads it) but is NOT published.
+      HTTP_MODE: redirect
+      # Issuer: set these in the environment (or the override file)
+      # before `up`. ACME issues for tunnel.example.com; see docs/deploy.md.
+      ISSUER: ${ISSUER:-acme}
+      ACME_EMAIL: ${ACME_EMAIL:-}
+      DNS_PROVIDER: ${DNS_PROVIDER:-cloudflare}
+      CLOUDFLARE_ZONE_ID: ${CLOUDFLARE_ZONE_ID:-}
+      CLOUDFLARE_API_TOKEN: ${CLOUDFLARE_API_TOKEN:-}
+      # Rate limiting behind a proxy (docs/deploy.md, "Rate limiting and
+      # topology"): mode A (all traffic through Cloudflare) sets this to
+      # the Cloudflare IP ranges; mode B (direct 8443) keeps it off.
+      TRUSTED_PROXY_RANGES: ${TRUSTED_PROXY_RANGES:-off}
+      # Admin console: off by default. To enable, set ADMIN_LISTEN and
+      # ADMIN_TOKEN and bind to loopback only, e.g. in the override file:
+      #   ADMIN_LISTEN: 127.0.0.1:9090   (inside the container)
+      # and publish it as "127.0.0.1:9090:9090". Never expose it
+      # unauthenticated or without TLS in front (docs/deploy.md).
+      ADMIN_LISTEN: ${ADMIN_LISTEN:-off}
+      ADMIN_TOKEN: ${ADMIN_TOKEN:-}
+    volumes:
+      - ./data:/data
+    ports:
+      # Only the SNI relay is published. Direct-connection mode B needs
+      # 8443 reachable from the internet; behind Cloudflare (mode A)
+      # Cloudflare connects to it too (8443 is a Cloudflare-supported
+      # HTTPS port).
+      - "8443:8443"
+    healthcheck:
+      # Same probe as the image HEALTHCHECK: HTTP_MODE=redirect keeps
+      # /health on 8080, which stays internal to the container.
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/health"]
+      interval: 30s
+      timeout: 3s
+      start_period: 10s
+      retries: 3
+    mem_limit: 512m
+    pids_limit: 256
