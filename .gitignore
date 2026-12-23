@@ -8,6 +8,10 @@ data/
 dist/
 /out/
 
+# End-to-end artifacts (official CLI binary and downloads)
+e2e/opentunnel
+e2e/opentunnel-*
+
 # Task runner
 .task/
 

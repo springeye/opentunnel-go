@@ -35,6 +35,46 @@ services:
       # HTTP_PROXY: http://host.docker.internal:8888
       CGO_ENABLED: "0"
 
+  client:
+    profiles: [e2e]
+    image: alpine:3.21
+    depends_on: [server]
+    environment:
+      OPENTUNNEL_API: http://server:8080
+      OPENTUNNEL_CA_CERT: /data/local-ca.pem
+      # Docker Desktop injects host proxy variables; they would send the
+      # API/bridge traffic to the host proxy, which cannot reach "server".
+      HTTP_PROXY: ""
+      HTTPS_PROXY: ""
+      http_proxy: ""
+      https_proxy: ""
+      NO_PROXY: "server,localhost,127.0.0.1"
+      no_proxy: "server,localhost,127.0.0.1"
+      XDG_DATA_HOME: /home/ot/.local/share
+      XDG_CONFIG_HOME: /home/ot/.config
+      XDG_STATE_HOME: /home/ot/.local/state
+      XDG_RUNTIME_DIR: /tmp/xdg-runtime
+    entrypoint: /bin/sh
+    # Serves the local echo application on :4096 (the tunnel target) and
+    # stays up; e2e/smoke.sh drives the CLI through `docker compose exec`.
+    command: ["/usr/local/bin/entrypoint.sh"]
+    volumes:
+      - ./e2e/entrypoint.sh:/usr/local/bin/entrypoint.sh:ro
+      - ./e2e/opentunnel:/usr/local/bin/opentunnel:ro
+      - ./data:/data:ro
+      # Anonymous volume: recreated with the container, so every smoke
+      # run provisions a fresh tunnel identity (a leftover one would
+      # resume a pending verification against a fresh database).
+      - /home/ot/.local/share
+
+  visitor:
+    profiles: [e2e]
+    image: curlimages/curl:latest
+    depends_on: [server]
+    entrypoint: ["sleep", "infinity"]
+    volumes:
+      - ./data/local-ca.pem:/ca.pem:ro
+
   debug:
     profiles: [debug]
     build:

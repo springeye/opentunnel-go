@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -319,6 +320,8 @@ func (m *Manager) attach(s *session, token string, routes []string, maxConns uin
 	}
 	s.mu.Unlock()
 	s.touch()
+	slog.Info("bridge attached", "tunnel", s.tunnelID, "session", sessionID,
+		"routes", routes, "transport", "ws")
 	// Post-attach bookkeeping (upstream after_attach, which "None of
 	// it delays or fails the attach"): record online + lastConnectedAt
 	// (at most hourly), then the renewal check.
