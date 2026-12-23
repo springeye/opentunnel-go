@@ -122,16 +122,19 @@ func TestCloudflareFindTXTMissingStopsAfterOnePage(t *testing.T) {
 }
 
 func TestNewProviderValidation(t *testing.T) {
-	if _, err := NewProvider("cloudflare", "", "", "", ""); err == nil {
+	if _, err := NewProvider("cloudflare", "", "", Credentials{}); err == nil {
 		t.Fatal("cloudflare without credentials should fail")
 	}
-	if _, err := NewProvider("exec", "", "", "", ""); err == nil {
+	if _, err := NewProvider("dnspod", "", "", Credentials{}); err == nil {
+		t.Fatal("dnspod without credentials should fail")
+	}
+	if _, err := NewProvider("exec", "", "", Credentials{}); err == nil {
 		t.Fatal("exec without a hook should fail")
 	}
-	if _, err := NewProvider("challtestsrv", "", "", "", ""); err == nil {
+	if _, err := NewProvider("challtestsrv", "", "", Credentials{}); err == nil {
 		t.Fatal("challtestsrv without a URL should fail")
 	}
-	if _, err := NewProvider("wat", "", "", "", ""); err == nil {
+	if _, err := NewProvider("wat", "", "", Credentials{}); err == nil {
 		t.Fatal("an unknown provider should fail")
 	}
 }

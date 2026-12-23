@@ -102,6 +102,8 @@ type Config struct {
 	ChallTestSrvURL             string
 	CloudflareZoneID            string
 	CloudflareAPIToken          string
+	DNSPodID                    string
+	DNSPodKey                   string
 	IssuanceConcurrency         int
 	IssuanceRetryDelayMS        int
 }
@@ -158,6 +160,8 @@ func Load(args []string) (*Config, error) {
 		ChallTestSrvURL:             envOr("CHALLTESTSRV_URL", ""),
 		CloudflareZoneID:            envOr("CLOUDFLARE_ZONE_ID", ""),
 		CloudflareAPIToken:          envOr("CLOUDFLARE_API_TOKEN", ""),
+		DNSPodID:                    envOr("DNSPOD_ID", ""),
+		DNSPodKey:                   envOr("DNSPOD_KEY", ""),
 		IssuanceConcurrency:         4,
 		IssuanceRetryDelayMS:        15_000,
 	}
@@ -236,11 +240,13 @@ func Load(args []string) (*Config, error) {
 	fs.StringVar(&cfg.ACMECABundle, "acme-ca-bundle", cfg.ACMECABundle, "extra PEM roots for the ACME server (ACME_CA_BUNDLE)")
 	fs.IntVar(&cfg.ACMEDNSPropagationTimeoutMS, "acme-dns-propagation-timeout-ms", cfg.ACMEDNSPropagationTimeoutMS, "wait for public resolvers to see the TXT records; 0 skips (ACME_DNS_PROPAGATION_TIMEOUT_MS)")
 	fs.IntVar(&cfg.ACMEPollIntervalMS, "acme-poll-interval-ms", cfg.ACMEPollIntervalMS, "pause between authorization polls in ms (ACME_POLL_INTERVAL_MS)")
-	fs.StringVar(&cfg.DNSProvider, "dns-provider", cfg.DNSProvider, "DNS-01 record provider: cloudflare|exec|challtestsrv (DNS_PROVIDER)")
+	fs.StringVar(&cfg.DNSProvider, "dns-provider", cfg.DNSProvider, "DNS-01 record provider: cloudflare|dnspod|exec|challtestsrv (DNS_PROVIDER)")
 	fs.StringVar(&cfg.DNSHook, "dns-hook", cfg.DNSHook, "executable that creates and deletes challenge records (DNS_HOOK)")
 	fs.StringVar(&cfg.ChallTestSrvURL, "challtestsrv-url", cfg.ChallTestSrvURL, "pebble-challtestsrv management URL (CHALLTESTSRV_URL)")
 	fs.StringVar(&cfg.CloudflareZoneID, "cloudflare-zone-id", cfg.CloudflareZoneID, "Cloudflare zone ID (CLOUDFLARE_ZONE_ID)")
 	fs.StringVar(&cfg.CloudflareAPIToken, "cloudflare-api-token", cfg.CloudflareAPIToken, "Cloudflare API token (CLOUDFLARE_API_TOKEN)")
+	fs.StringVar(&cfg.DNSPodID, "dnspod-id", cfg.DNSPodID, "DNSPod token ID (DNSPOD_ID)")
+	fs.StringVar(&cfg.DNSPodKey, "dnspod-key", cfg.DNSPodKey, "DNSPod token key (DNSPOD_KEY)")
 	fs.IntVar(&cfg.IssuanceConcurrency, "issuance-concurrency", cfg.IssuanceConcurrency, "ACME orders at once; one slot is kept for renewals (ISSUANCE_CONCURRENCY)")
 	fs.IntVar(&cfg.IssuanceRetryDelayMS, "issuance-retry-delay-ms", cfg.IssuanceRetryDelayMS, "delay before the second issuance attempt in ms (ISSUANCE_RETRY_DELAY_MS)")
 
@@ -294,9 +300,9 @@ func (c *Config) Validate() error {
 			return fmt.Errorf("ACME_EAB_KID and ACME_EAB_HMAC_KEY must be given together")
 		}
 		switch c.DNSProvider {
-		case "cloudflare", "exec", "challtestsrv":
+		case "cloudflare", "dnspod", "exec", "challtestsrv":
 		default:
-			return fmt.Errorf("invalid DNS_PROVIDER %q: must be cloudflare, exec or challtestsrv", c.DNSProvider)
+			return fmt.Errorf("invalid DNS_PROVIDER %q: must be cloudflare, dnspod, exec or challtestsrv", c.DNSProvider)
 		}
 	default:
 		return fmt.Errorf("invalid ISSUER %q: must be local or acme", c.Issuer)

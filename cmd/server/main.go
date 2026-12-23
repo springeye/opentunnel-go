@@ -102,8 +102,12 @@ func run() error {
 		logger.Info("local CA certificate written", "path", cfg.LocalCAFile)
 		tunnels.SetIssuer(ca)
 	case "acme":
-		provider, err := dns.NewProvider(cfg.DNSProvider, cfg.DNSHook, cfg.ChallTestSrvURL,
-			cfg.CloudflareZoneID, cfg.CloudflareAPIToken)
+		provider, err := dns.NewProvider(cfg.DNSProvider, cfg.DNSHook, cfg.ChallTestSrvURL, dns.Credentials{
+			CloudflareZoneID:   cfg.CloudflareZoneID,
+			CloudflareAPIToken: cfg.CloudflareAPIToken,
+			DNSPodID:           cfg.DNSPodID,
+			DNSPodKey:          cfg.DNSPodKey,
+		})
 		if err != nil {
 			return err
 		}

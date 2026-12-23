@@ -374,14 +374,28 @@ func (c *cloudflare) deleteID(id string) error {
 	return fmt.Errorf("deleting DNS record %s failed: %s", id, last)
 }
 
+// Credentials carries every DNS provider's credentials; config fills
+// it from the environment.
+type Credentials struct {
+	CloudflareZoneID   string
+	CloudflareAPIToken string
+	DNSPodID           string
+	DNSPodKey          string
+}
+
 // NewProvider builds the provider DNS_PROVIDER names.
-func NewProvider(provider, hook, challtestsrvURL, cfZone, cfToken string) (Provider, error) {
+func NewProvider(provider, hook, challtestsrvURL string, creds Credentials) (Provider, error) {
 	switch provider {
 	case "cloudflare":
-		if cfZone == "" || cfToken == "" {
+		if creds.CloudflareZoneID == "" || creds.CloudflareAPIToken == "" {
 			return nil, errors.New("CLOUDFLARE_ZONE_ID and CLOUDFLARE_API_TOKEN are required")
 		}
-		return NewCloudflare("https://api.cloudflare.com/client/v4", cfZone, cfToken), nil
+		return NewCloudflare("https://api.cloudflare.com/client/v4", creds.CloudflareZoneID, creds.CloudflareAPIToken), nil
+	case "dnspod":
+		if creds.DNSPodID == "" || creds.DNSPodKey == "" {
+			return nil, errors.New("DNSPOD_ID and DNSPOD_KEY are required with DNS_PROVIDER=dnspod")
+		}
+		return NewDNSPod(dnspodAPI, creds.DNSPodID, creds.DNSPodKey), nil
 	case "exec":
 		if hook == "" {
 			return nil, errors.New("DNS_HOOK is required with DNS_PROVIDER=exec")
@@ -396,6 +410,6 @@ func NewProvider(provider, hook, challtestsrvURL, cfZone, cfToken string) (Provi
 		}
 		return NewChallTestSrv(challtestsrvURL), nil
 	default:
-		return nil, fmt.Errorf("invalid DNS_PROVIDER %q: must be cloudflare, exec or challtestsrv", provider)
+		return nil, fmt.Errorf("invalid DNS_PROVIDER %q: must be cloudflare, dnspod, exec or challtestsrv", provider)
 	}
 }

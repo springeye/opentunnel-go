@@ -103,13 +103,16 @@ is generated and stored in the database so the same account is reused),
 Pebble's), `ACME_DNS_PROPAGATION_TIMEOUT_MS` (`10000`, wait for public
 resolvers to see the TXT records; `0` skips),
 `ACME_POLL_INTERVAL_MS` (`5000`, pause between authorization and order
-polls), `DNS_PROVIDER` (`cloudflare` | `exec` | `challtestsrv`),
+polls), `DNS_PROVIDER` (`cloudflare` | `dnspod` | `exec` |
+`challtestsrv`),
 `DNS_HOOK` (required with `exec`: an executable run as
 `<hook> create|delete <name> <value>`), `CHALLTESTSRV_URL`
 (required with `challtestsrv`: pebble-challtestsrv's management URL),
 `CLOUDFLARE_ZONE_ID` + `CLOUDFLARE_API_TOKEN` (required with
 `cloudflare`; the Cloudflare provider is LIVE-UNTESTED — no real
 credentials were available, see README),
+`DNSPOD_ID` + `DNSPOD_KEY` (required with `dnspod`: a DNSPod token's
+ID and key; LIVE-UNTESTED, see README),
 `ISSUANCE_CONCURRENCY` (`4`, ACME orders at once; one slot is kept for
 renewals), `ISSUANCE_RETRY_DELAY_MS` (`15000`, delay before the second
 attempt; doubles per attempt with jitter, capped at an hour; transient
