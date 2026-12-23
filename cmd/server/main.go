@@ -17,6 +17,7 @@ import (
 	"github.com/springeye/opentunnel-go/internal/config"
 	"github.com/springeye/opentunnel-go/internal/httpapi"
 	"github.com/springeye/opentunnel-go/internal/logging"
+	"github.com/springeye/opentunnel-go/internal/service"
 	"github.com/springeye/opentunnel-go/internal/store"
 )
 
@@ -55,7 +56,7 @@ func run() error {
 	}
 	defer st.Close()
 
-	api := httpapi.New(st)
+	api := httpapi.New(st, service.NewService(st, cfg.Domain))
 	srv := &http.Server{
 		Addr:              cfg.HTTPListen,
 		Handler:           api.Handler(),

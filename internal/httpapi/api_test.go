@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/springeye/opentunnel-go/internal/service"
 	"github.com/springeye/opentunnel-go/internal/store"
 )
 
@@ -18,7 +19,7 @@ func newTestAPI(t *testing.T) (*API, *store.Store) {
 		t.Fatalf("store.Open: %v", err)
 	}
 	t.Cleanup(func() { st.Close() })
-	return New(st), st
+	return New(st, service.NewService(st, "localhost")), st
 }
 
 func TestHealthOK(t *testing.T) {
