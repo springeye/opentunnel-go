@@ -70,6 +70,23 @@ Mode A buys Cloudflare's TLS termination edge and DDoS absorption at
 the cost of trusting Cloudflare's IP list and maintaining the firewall
 rule; mode B is simpler and rate limiting is exact.
 
+## Admin console in production
+
+`ADMIN_LISTEN` defaults to `off` and the console does not exist until
+enabled. If you enable it:
+
+- Generate a long random token: `openssl rand -hex 32`. The server
+  logs a WARN at startup when the token is shorter than 16 characters
+  (it does not refuse to start).
+- Do not expose the console port publicly. Bind it to loopback inside
+  the container (`ADMIN_LISTEN: 127.0.0.1:9090`) and, if host access is
+  needed, publish it as `127.0.0.1:9090:9090` so only local processes
+  reach it; access it through an SSH tunnel otherwise.
+- The console's own listener is plain HTTP. Terminate TLS in front
+  (a reverse proxy such as nginx/Caddy with a certificate) when it is
+  reached over a network, and protect the token like a credential:
+  never commit it, keep it in the environment or a secret store.
+
 ## Backups and restore
 
 Everything persistent lives in `./data/`: the SQLite database

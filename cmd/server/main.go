@@ -62,6 +62,10 @@ func run() error {
 		"database", cfg.DatabaseFile,
 		"issuer", cfg.Issuer,
 	)
+	if cfg.AdminListen != "off" && len(cfg.AdminToken) < 16 {
+		logger.Warn("ADMIN_TOKEN is shorter than 16 characters; generate a long random token instead (openssl rand -hex 32)",
+			"admin_listen", cfg.AdminListen, "token_length", len(cfg.AdminToken))
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
