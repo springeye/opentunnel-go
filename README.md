@@ -146,7 +146,10 @@ win when both are set.
 | `HALF_CLOSE_TIMEOUT_MS` | `60000` | The other direction must move this long once either has ended |
 | `CREATE_RATE_PER_HOUR` / `CREATE_RATE_BURST` | `30` / `10` | Tunnel creations per client address (IPv6 by /64); `0` disables |
 | `ISSUANCE_RATE_PER_DAY` / `ISSUANCE_RATE_BURST` | `5` / `5` | New certificates (binds with a new CSR) per tunnel; `0` disables |
-| `ISSUANCE_BACKLOG_LIMIT` | `200` | While more certificates are `issuing`, create and bind answer 503; `0` disables |
+| `ISSUANCE_BACKLOG_LIMIT` | `200` | While more pending certificate jobs exist, create and bind answer 503; `0` disables |
+| `ADMIN_LISTEN` | `off` | Admin console listen address; `off` removes the console entirely (see the Admin console section) |
+| `ADMIN_TOKEN` | unset | Admin console login token; required when `ADMIN_LISTEN` is not `off` |
+| `LOG_RING_LEVEL` | `info` | Minimum level the admin console's in-memory log ring records (the stderr log follows `LOG_LEVEL` unchanged) |
 | `TRUSTED_PROXY_RANGES` | `off` | CIDRs whose `CF-Connecting-IP` names the client; unset/off trusts none and uses the TCP peer address |
 | `BUFFERED_BYTES_LIMIT` | `268435456` | Bytes of connection data held in memory at once |
 | `ACME_URL` | Let's Encrypt production | ACME directory URL (`acme` only) |
@@ -163,10 +166,86 @@ win when both are set.
 | `ISSUANCE_CONCURRENCY` | `4` | ACME orders at once; one slot kept for renewals |
 | `ISSUANCE_RETRY_DELAY_MS` | `15000` | Delay before the second issuance attempt; doubles with jitter, capped at an hour |
 
+## Admin console (ADMIN_LISTEN)
+
+The server ships a small web management console on its own port.
+`ADMIN_LISTEN` defaults to `off`, and with `off` the console does not
+exist at all — no listener, no routes. Enabling it requires
+`ADMIN_TOKEN`:
+
+```sh
+ADMIN_LISTEN=:9090 ADMIN_TOKEN=choose-a-long-random-token ./opentunnel-server
+```
+
+Sign in at `http://<host>:9090/login` with the token. The session is a
+random HttpOnly `SameSite=Lax` cookie backed by an in-memory table
+(24 h sliding expiry); every form carries a per-session CSRF token and
+all responses carry `X-Frame-Options: DENY`,
+`X-Content-Type-Options: nosniff` and `Cache-Control: no-store`.
+
+<!-- screenshot: placeholder — dashboard at / with the tunnel table and top cards -->
+
+What it does:
+
+- **Dashboard** (`/`): one row per tunnel — hostname, live state,
+  certificate state badge (challenge / issuing / renewing / ready /
+  failed) with the ready expiry, attached-bridge flag, claimed routes,
+  created and last-connected times — plus the top cards (tunnels
+  online, active connections, pending jobs, rate-limited events).
+- **Tunnel page** (`/tunnel/{id}`): certificate details (ID, state,
+  chain summary and expiry), CSR identifiers, the tunnel's live bridge
+  sessions and carried connections with per-direction byte counts, the
+  raw record JSON, and the operations **Renew now** (forces one
+  renewal of the stored CSR — re-signed in-process under
+  `ISSUER=local`, a `renew` job under `acme`) and **Delete** (a
+  second-confirmation page; soft-deletes the tunnel and closes its
+  live bridges, exactly like the API's `DELETE`).
+- **Create** (`/tunnels/new`): same logic as the API's
+  `POST /api/tunnel`; the token is shown **once** on the success page.
+- **Jobs** (`/jobs`): the durable issuance jobs (kind, status,
+  attempts, next run, lease, last error) with the pending count
+  against `ISSUANCE_BACKLOG_LIMIT`.
+- **Export** (`/export`): every stored record as JSONL — the same
+  shape the upstream admin export produces, one `StoredTunnel` per
+  line — as an attachment download.
+- **Logs** (`/logs`): the in-memory ring buffer (1000 entries at
+  `LOG_RING_LEVEL`, default info) with level filtering and incremental
+  tailing. The stderr log's `LOG_LEVEL`/`LOG_FORMAT` are unchanged;
+  the ring is a bypass subscription.
+- **Live** (`/live`): a per-second chart of active connections and
+  throughput (bytes/s), counters for carried bytes, connection
+  opens/closes, resets by reason (client I/O, visitor stall, idle
+  timeout, backlog) and job outcomes.
+
+Keep the port firewalled: the token is the only thing between the
+Internet and tunnel administration. The console is served over plain
+HTTP — put it behind a TLS-terminating proxy on a real deployment.
+
+## Known-compatible ACME CAs
+
+The ACME client is standard RFC 8555 with DNS-01 and optional external
+account binding, so any conformant CA should work. Verified against
+Pebble end-to-end; the table below reflects the public CAs' free
+offerings as of **2026-12-23**. Free-tier terms change over time —
+check each CA's site. The automated tests only cover Pebble; using a
+real CA needs a domain and DNS credentials to verify.
+
+| CA | EAB | Max validity | Notes |
+| --- | --- | --- | --- |
+| Let's Encrypt | not required | 90 d | Default `ACME_URL` (`https://acme-v02.api.letsencrypt.org/directory`) |
+| ZeroSSL | required | 90 d | `ACME_URL=https://acme.zerossl.com/v2/DV90` |
+| Google Trust Services | required | 90 d | `https://dv.acme-v02.api.pki.goog/directory` |
+| Buypass Go SSL | required | 180 d | `https://api.buypass.com/acme/directory` |
+| ssl.com | required | 90 d | |
+| Actalis | not required | 90 d | Free tier aimed at Italian customers |
+| Sectigo / DigiCert / GlobalSign / Entrust | varies | varies | Commercial ACME on paid SKUs |
+| step-ca / HashiCorp Vault PKI / EJBCA | n/a | your policy | Self-hosted standard ACME: point `ACME_URL` at it and trust the private root via `OPENTUNNEL_CA_CERT` |
+
 ## Differences from upstream
 
 - **SQLite** (`modernc.org/sqlite`, pure Go) instead of MySQL.
-- **No** mesh (multiple regions), analytics, admin API, export, or website.
+- **No** mesh (multiple regions), analytics, or website. The admin
+  console (below) replaces the upstream admin API and export.
 - **No PROXY protocol on the ingress**: `TRUSTED_PROXY_RANGES` defaults to
   `off` and `CF-Connecting-IP` is ignored unless trusted ranges are set.
   Routes themselves still support client-side `--proxy-protocol`.

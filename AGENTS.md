@@ -70,12 +70,19 @@ direction must move this long once either has ended),
 client address — IPv6 by /64 — may create; `0` disables),
 `ISSUANCE_RATE_PER_DAY` / `ISSUANCE_RATE_BURST` (`5` / `5`, new
 certificates — a bind with a new CSR — one tunnel may request; `0`
-disables), `ISSUANCE_BACKLOG_LIMIT` (`200`, while more certificates are
-in the `issuing` queue, create and new binds answer 503; `0` disables),
+disables), `ISSUANCE_BACKLOG_LIMIT` (`200`, while more pending
+certificate jobs exist — the jobs table's `pending` rows, upstream's
+counting source since M7: previously the tunnels.issuing column —
+create and new binds answer 503; `0` disables; under `ISSUER=local`
+there are no jobs and the limit never trips),
 `TRUSTED_PROXY_RANGES` (`off`, CIDRs whose `CF-Connecting-IP` names the
 client; unset or `off` trusts none and uses the TCP peer address),
 `BUFFERED_BYTES_LIMIT` (`268435456`, bytes of connection data held in
-memory at once).
+memory at once), `ADMIN_LISTEN` (`off`, the admin console's own port —
+`off` removes the console entirely), `ADMIN_TOKEN` (required when
+`ADMIN_LISTEN` is not `off`), `LOG_RING_LEVEL` (`info`, minimum level
+the admin console's in-memory log ring records; the stderr log follows
+`LOG_LEVEL` unchanged).
 
 ACME configuration (used with `ISSUER=acme`): `ACME_URL` (default the
 Let's Encrypt production directory
@@ -133,6 +140,7 @@ tests execute there too.
 | M4        | Rate limits, backpressure budgets, idle/half-close timeouts | done |
 | M5        | End-to-end smoke with official CLI in container + full English README | done |
 | M6        | Standard ACME issuance (RFC 8555): client, DNS providers, durable jobs, Pebble end-to-end tests | done |
+| M7        | Web admin console: auth, dashboard, tunnel operations, jobs, export, log ring, live monitor; backlog from pending jobs | done |
 
 ## Commits
 
