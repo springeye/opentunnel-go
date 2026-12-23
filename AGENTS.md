@@ -60,7 +60,21 @@ compose keeps `serve` for local development, upstream production runs
 `TLS_CERT_FILE` + `TLS_KEY_FILE` (explicit API-domain certificate; both or
 neither, wins over the local CA), `LOCAL_CA_FILE`
 (`./data/local-ca.pem`, where the local CA certificate is written),
-`LOCAL_CA_VALIDITY_DAYS` (`90`, validity of locally signed certificates).
+`LOCAL_CA_VALIDITY_DAYS` (`90`, validity of locally signed certificates,
+clamped to at least 45 so renewals never land in the past),
+`CONNECTION_IDLE_TIMEOUT_MS` (`900000`, reset a carried connection quiet
+this long both ways), `HALF_CLOSE_TIMEOUT_MS` (`60000`, the other
+direction must move this long once either has ended),
+`CREATE_RATE_PER_HOUR` / `CREATE_RATE_BURST` (`30` / `10`, tunnels one
+client address — IPv6 by /64 — may create; `0` disables),
+`ISSUANCE_RATE_PER_DAY` / `ISSUANCE_RATE_BURST` (`5` / `5`, new
+certificates — a bind with a new CSR — one tunnel may request; `0`
+disables), `ISSUANCE_BACKLOG_LIMIT` (`200`, while more certificates are
+in the `issuing` queue, create and new binds answer 503; `0` disables),
+`TRUSTED_PROXY_RANGES` (`off`, CIDRs whose `CF-Connecting-IP` names the
+client; unset or `off` trusts none and uses the TCP peer address),
+`BUFFERED_BYTES_LIMIT` (`268435456`, bytes of connection data held in
+memory at once).
 
 ## Milestones
 
@@ -70,7 +84,7 @@ neither, wins over the local CA), `LOCAL_CA_FILE`
 | M1        | HTTP API (tunnel CRUD, certificate binding, error contract) + upstream vectors (names, api-retry) | done |
 | M2        | Bridge WebSocket (attach/ping/open/end/reset, frame limits) + control/frames vectors | done |
 | M3        | SNI relay on :8443 + local CA issuer (certificate signing to ready) + HTTP_MODE=redirect | done |
-| M4        | Rate limits, backpressure budgets, idle/half-close timeouts | todo |
+| M4        | Rate limits, backpressure budgets, idle/half-close timeouts | done |
 | M5        | End-to-end smoke with official CLI in container + full English README | todo |
 
 ## Commits
