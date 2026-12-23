@@ -33,6 +33,14 @@ docker compose down                          # stop
 docker compose --profile debug up -d debug   # delve on :2345
 ```
 
+The admin console is off by default in compose (`ADMIN_LISTEN` defaults to
+`off`). To enable it, set the variables in your shell before `up`
+(pwsh: `$env:ADMIN_LISTEN=":9090"; $env:ADMIN_TOKEN="choose-a-long-random-token"`),
+then `docker compose up -d server`; the console listens on container port
+9090. The compose `ports` stay 8080/8443 — when host access is needed, add
+`-p 9090:9090` (e.g. `docker compose run --rm -p 9090:9090 server` or an
+override file) rather than changing the compose file.
+
 If `task` (go-task) is installed on the host, the same commands are:
 `task test / vet / build / up / down / logs / debug`.
 

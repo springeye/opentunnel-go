@@ -15,6 +15,8 @@ services:
       # the bare default is ./data/local-ca.pem relative to the workdir.
       LOCAL_CA_FILE: /data/local-ca.pem
       # ISSUER: local
+      ADMIN_LISTEN: ${ADMIN_LISTEN:-off}
+      ADMIN_TOKEN: ${ADMIN_TOKEN:-}
     volumes:
       - ./data:/data
     ports:

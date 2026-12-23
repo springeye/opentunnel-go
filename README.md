@@ -177,6 +177,13 @@ exist at all — no listener, no routes. Enabling it requires
 ADMIN_LISTEN=:9090 ADMIN_TOKEN=choose-a-long-random-token ./opentunnel-server
 ```
 
+Under Docker Compose, `docker-compose.yml` forwards `ADMIN_LISTEN` and
+`ADMIN_TOKEN` from your shell (both default to off/empty). Set them before
+`docker compose up -d server` (in pwsh:
+`$env:ADMIN_LISTEN=":9090"; $env:ADMIN_TOKEN="choose-a-long-random-token"`);
+the console listens on container port 9090, and compose does not publish
+it — add a `-p 9090:9090` mapping yourself when host access is needed.
+
 Sign in at `http://<host>:9090/login` with the token. The session is a
 random HttpOnly `SameSite=Lax` cookie backed by an in-memory table
 (24 h sliding expiry); every form carries a per-session CSRF token and
