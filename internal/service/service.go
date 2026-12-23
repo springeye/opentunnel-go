@@ -89,6 +89,9 @@ type Service struct {
 	bridges *bridge.Manager
 	issuer  Issuer
 	limits  *limits.Limits
+	// jobQueue, when set, replaces the in-process local-CA order
+	// with durable jobs (the ISSUER=acme path).
+	jobQueue QueueFunc
 }
 
 // SetBridges wires the bridge manager: DELETE closes the tunnel's

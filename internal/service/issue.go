@@ -159,8 +159,21 @@ func (s *Service) startRenewal(ctx context.Context, rec *tunnel.StoredTunnel) er
 	started := iso(time.Now())
 	err = s.mutate(ctx, id, func(r *tunnel.StoredTunnel) (bool, error) {
 		if r.Issuing() {
-			// A renewal already runs; the alarm scan re-checks later.
+			// A first issuance already runs; it finishes first.
 			return false, nil
+		}
+		if r.Renewal != nil {
+			// A renewal already runs; the alarm scan re-checks later.
+			// In the queued mode a renewal left over from a lost job
+			// is restarted once it is stale (upstream alarm's
+			// staleness check).
+			if s.jobQueue == nil {
+				return false, nil
+			}
+			if started, perr := time.Parse(isoLayout, r.Renewal.StartedAt); perr == nil &&
+				time.Since(started) < RenewalStale {
+				return false, nil
+			}
 		}
 		if r.ReadyExpiry() == "" {
 			return false, nil
@@ -170,6 +183,16 @@ func (s *Service) startRenewal(ctx context.Context, rec *tunnel.StoredTunnel) er
 	})
 	if err != nil {
 		return err
+	}
+	if s.jobQueue != nil {
+		// The durable job does the order (upstream ensure_issuance);
+		// this alarm is the watchdog that restarts a renewal lost
+		// mid-flight (upstream start_renewal's stale alarm).
+		if err := s.enqueue(ctx, id, certificateID, "renew", identifiers, csr); err != nil {
+			return err
+		}
+		_ = s.store.SetAlarm(ctx, id, time.Now().Add(RenewalStale+time.Minute).UnixMilli())
+		return nil
 	}
 	go s.issue(context.WithoutCancel(ctx), id, certificateID, identifiers, csr, true)
 	return nil
@@ -183,6 +206,14 @@ func (s *Service) issueFor(ctx context.Context, id string) {
 		return
 	}
 	if rec.Certificate.State.Type != tunnel.CertStateIssuing {
+		return
+	}
+	if s.jobQueue != nil {
+		// The bind HTTP handler answers 202 and returns; the durable
+		// job carries the order from here (upstream the bind's job).
+		if err := s.enqueue(ctx, id, rec.CertificateID, "issue", rec.Identifiers(), rec.CertificateCSR); err != nil {
+			slog.Error("queueing the issuance job failed", "tunnel", id, "err", err)
+		}
 		return
 	}
 	// The bind HTTP handler has returned (answering 202) and its request
@@ -200,37 +231,7 @@ func (s *Service) issue(ctx context.Context, id, certificateID string, identifie
 		s.failOrder(ctx, id, certificateID, renewal, err)
 		return
 	}
-	info := tunnel.CertificateInfo{
-		ID: certificateID,
-		State: tunnel.CertificateState{
-			Type:        tunnel.CertStateReady,
-			Certificate: issued.Certificate,
-			Chain:       issued.Chain,
-			Expiry:      iso(issued.Expiry),
-		},
-	}
-	var swapped bool
-	err = s.mutate(ctx, id, func(r *tunnel.StoredTunnel) (bool, error) {
-		if renewal {
-			// The order wins only if it is still the renewal in
-			// flight; GET kept serving the old certificate until now.
-			if r.Renewal == nil || r.Renewal.CertificateID != certificateID {
-				return false, nil
-			}
-			r.Renewal = nil
-			r.CertificateID = certificateID
-			r.Certificate = &info
-			swapped = true
-			return true, nil
-		}
-		if r.CertificateID != certificateID || r.Certificate == nil ||
-			r.Certificate.State.Type != tunnel.CertStateIssuing {
-			return false, nil
-		}
-		r.Certificate = &info
-		swapped = true
-		return true, nil
-	})
+	swapped, err := s.CommitIssued(ctx, id, certificateID, issued, renewal)
 	if err != nil {
 		slog.Error("committing the issued certificate failed", "tunnel", id, "err", err)
 		return
@@ -242,11 +243,7 @@ func (s *Service) issue(ctx context.Context, id, certificateID string, identifie
 	// Upstream also floors the alarm at "now" (service.rs
 	// renew_at.max(now + MINUTE_MS)) so a short validity can never
 	// spin the renewal loop.
-	at := renewAt(id, issued.Expiry)
-	if min := time.Now().Add(time.Minute); at.Before(min) {
-		at = min
-	}
-	if err := s.store.SetAlarm(ctx, id, at.UnixMilli()); err != nil {
+	if err := s.ScheduleRenewal(ctx, id); err != nil {
 		slog.Error("setting the renewal alarm failed", "tunnel", id, "err", err)
 	}
 }
@@ -254,7 +251,7 @@ func (s *Service) issue(ctx context.Context, id, certificateID string, identifie
 // failOrder ends a failed order: a first issuance marks the
 // certificate failed; a failed renewal drops the renewal and retries
 // an hour later (upstream set_alarm(RENEWAL_RETRY_MS)).
-func (s *Service) failOrder(ctx context.Context, id, certificateID string, renewal bool, cause error) {
+func (s *Service) failOrder(ctx context.Context, id, certificateID string, renewal bool, cause error) error {
 	err := s.mutate(ctx, id, func(r *tunnel.StoredTunnel) (bool, error) {
 		if renewal {
 			if r.Renewal == nil || r.Renewal.CertificateID != certificateID {
@@ -264,7 +261,8 @@ func (s *Service) failOrder(ctx context.Context, id, certificateID string, renew
 			return true, nil
 		}
 		if r.CertificateID != certificateID || r.Certificate == nil ||
-			r.Certificate.State.Type != tunnel.CertStateIssuing {
+			r.Certificate.State.Type != tunnel.CertStateIssuing &&
+				r.Certificate.State.Type != tunnel.CertStateChallenge {
 			return false, nil
 		}
 		r.Certificate.State = tunnel.CertificateState{
@@ -273,12 +271,16 @@ func (s *Service) failOrder(ctx context.Context, id, certificateID string, renew
 		}
 		return true, nil
 	})
+	if err == ErrNotFound {
+		return nil
+	}
 	if err != nil {
-		return
+		return err
 	}
 	if renewal {
 		_ = s.store.SetAlarm(ctx, id, time.Now().Add(RenewalRetry).UnixMilli())
 	}
+	return nil
 }
 
 // mutate applies fn to the record with a compare-and-set retry loop:

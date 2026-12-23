@@ -39,6 +39,27 @@ func migrateV2(ctx context.Context, tx *sql.Tx) error {
 	return err
 }
 
+// IssuingTunnelIDs lists live tunnels whose certificate is still
+// being issued (the issuing flag, or a challenge state in the record),
+// for the job runner's orphan reconcile.
+func (s *Store) IssuingTunnelIDs(ctx context.Context) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id FROM tunnels
+		WHERE deleted = 0 AND (issuing = 1 OR record LIKE '%"type":"challenge"%')`)
+	if err != nil {
+		return nil, fmt.Errorf("scan issuing tunnels: %w", err)
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
 // Loaded is a tunnel row: the record and the revision it was read at.
 type Loaded struct {
 	Record   *tunnel.StoredTunnel
