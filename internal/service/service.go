@@ -71,6 +71,7 @@ type Service struct {
 	store   *store.Store
 	domain  string
 	bridges *bridge.Manager
+	issuer  Issuer
 }
 
 // SetBridges wires the bridge manager: DELETE closes the tunnel's
@@ -111,12 +112,22 @@ func (s *Service) Create(ctx context.Context) (*Created, error) {
 }
 
 // Info returns a tunnel's view after checking the bearer token.
+// Live bridges are the truth for state (upstream service.rs view);
+// the stored state can be stale after a restart or an import.
 func (s *Service) Info(ctx context.Context, id, token string) (tunnel.TunnelInfo, error) {
 	rec, _, err := s.loadLive(ctx, id, token)
 	if err != nil {
 		return tunnel.TunnelInfo{}, err
 	}
-	return view(rec), nil
+	info := view(rec)
+	if s.bridges != nil {
+		if s.bridges.HasAttached(id) {
+			info.State = tunnel.StateOnline
+		} else {
+			info.State = tunnel.StateOffline
+		}
+	}
+	return info, nil
 }
 
 // Certificate returns a tunnel's certificate info after checking the
@@ -133,14 +144,25 @@ func (s *Service) Certificate(ctx context.Context, id, token string) (tunnel.Cer
 }
 
 // Remove soft-deletes a tunnel after checking the bearer token.
+// The compare-and-set loop rides out races with the attach
+// bookkeeping (recordConnected) and issuance.
 func (s *Service) Remove(ctx context.Context, id, token string) error {
-	rec, revision, err := s.loadLive(ctx, id, token)
-	if err != nil {
+	if _, _, err := s.loadLive(ctx, id, token); err != nil {
 		return err
 	}
-	rec.State = tunnel.StateOffline
-	rec.DeletedAt = iso(time.Now())
-	if _, err = s.store.SaveTunnel(ctx, rec, revision); err != nil {
+	deleted := iso(time.Now())
+	err := s.mutate(ctx, id, func(rec *tunnel.StoredTunnel) (bool, error) {
+		if rec.IsDeleted() {
+			return false, nil
+		}
+		rec.State = tunnel.StateOffline
+		rec.DeletedAt = deleted
+		return true, nil
+	})
+	if err != nil {
+		if err == ErrNotFound {
+			return ErrNotFound
+		}
 		return err
 	}
 	// Close the tunnel's live bridges and release their routes
@@ -180,7 +202,12 @@ func (s *Service) BindCertificate(ctx context.Context, id, token, csr string) (t
 		}
 	}
 	if rec.Certificate != nil && rec.CertificateCSR == csr {
-		// A resumed provision: the same CSR answers with its current certificate.
+		// A resumed provision: the same CSR answers with its current
+		// certificate. One still stuck in `issuing` (e.g. after a
+		// restart) gets its issuance resumed.
+		if s.issuer != nil && rec.Certificate.State.Type == tunnel.CertStateIssuing {
+			s.issueFor(ctx, id)
+		}
 		return *rec.Certificate, nil
 	}
 	if rec.Certificate != nil &&
@@ -201,6 +228,12 @@ func (s *Service) BindCertificate(ctx context.Context, id, token, csr string) (t
 	if _, err := s.store.SaveTunnel(ctx, rec, revision); err != nil {
 		return tunnel.CertificateInfo{}, err
 	}
+	// M3: the local CA turns `issuing` into `ready` right after the
+	// bind (upstream enqueues an issuance job; the local path orders
+	// in-process, see issue.go for the deviation).
+	if s.issuer != nil {
+		s.issueFor(ctx, id)
+	}
 	return info, nil
 }
 
@@ -220,9 +253,22 @@ func (s *Service) loadLive(ctx context.Context, id, token string) (*tunnel.Store
 	return rec, loaded.Revision, nil
 }
 
-// view is the API's TunnelInfo for a record. Live bridges are the
-// truth in upstream; M1 has no bridges yet, so the stored state (and
-// the record's own online marking from M2) stands.
+// loadLiveAny loads a live tunnel without checking a token, for
+// server-internal work (issuance, renewals, attach bookkeeping).
+func (s *Service) loadLiveAny(ctx context.Context, id string) (*tunnel.StoredTunnel, uint64, error) {
+	loaded, found, err := s.store.LoadTunnel(ctx, id)
+	if err != nil {
+		return nil, 0, err
+	}
+	if !found || loaded.Record.IsDeleted() {
+		return nil, 0, ErrNotFound
+	}
+	return loaded.Record, loaded.Revision, nil
+}
+
+// view is the API's TunnelInfo for a record. Info() overrides the
+// state from live bridges when a bridge manager is wired; without
+// one, the stored state stands.
 func view(rec *tunnel.StoredTunnel) tunnel.TunnelInfo {
 	info := tunnel.TunnelInfo{
 		ID:       rec.ID,
