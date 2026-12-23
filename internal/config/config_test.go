@@ -2,6 +2,8 @@ package config
 
 import (
 	"testing"
+
+	"github.com/springeye/opentunnel-go/internal/cert"
 )
 
 func TestDefaults(t *testing.T) {
@@ -32,6 +34,39 @@ func TestDefaults(t *testing.T) {
 	}
 	if cfg.Issuer != "local" {
 		t.Errorf("Issuer = %q, want local", cfg.Issuer)
+	}
+	if cfg.ConnectionIdleTimeoutMS != 900_000 {
+		t.Errorf("ConnectionIdleTimeoutMS = %d, want 900000", cfg.ConnectionIdleTimeoutMS)
+	}
+	if cfg.HalfCloseTimeoutMS != 60_000 {
+		t.Errorf("HalfCloseTimeoutMS = %d, want 60000", cfg.HalfCloseTimeoutMS)
+	}
+	if cfg.CreateRatePerHour != 30 || cfg.CreateRateBurst != 10 {
+		t.Errorf("create rate = %d/%d, want 30/10", cfg.CreateRatePerHour, cfg.CreateRateBurst)
+	}
+	if cfg.IssuanceRatePerDay != 5 || cfg.IssuanceRateBurst != 5 {
+		t.Errorf("issuance rate = %d/%d, want 5/5", cfg.IssuanceRatePerDay, cfg.IssuanceRateBurst)
+	}
+	if cfg.IssuanceBacklogLimit != 200 {
+		t.Errorf("IssuanceBacklogLimit = %d, want 200", cfg.IssuanceBacklogLimit)
+	}
+	if cfg.BufferedBytesLimit != 256*1024*1024 {
+		t.Errorf("BufferedBytesLimit = %d", cfg.BufferedBytesLimit)
+	}
+}
+
+// A LOCAL_CA_VALIDITY_DAYS at or below the renewal window is clamped
+// (renewAt would land in the past and renew in a loop).
+func TestLocalCAValidityFloor(t *testing.T) {
+	cfg, err := Load([]string{"-local-ca-validity-days", "10"})
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.LocalCAValidityDays < cert.MinValidityDays {
+		t.Errorf("validity = %d, want clamped to %d", cfg.LocalCAValidityDays, cert.MinValidityDays)
+	}
+	if _, err := Load([]string{"-buffered-bytes-limit", "-1"}); err == nil {
+		t.Error("negative BUFFERED_BYTES_LIMIT must be rejected")
 	}
 }
 
