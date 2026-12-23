@@ -21,8 +21,11 @@ visitor                          server                       your machine
    |                               |                          local app :4096
 ```
 
-Differences from the upstream server: SQLite instead of MySQL, Docker-based
-deployment, and no ACME issuer yet (`ISSUER` only supports `local`).
+Differences from the upstream server: SQLite instead of MySQL and
+Docker-based deployment. ACME issuance (`ISSUER=acme`, RFC 8555 with
+DNS-01) is supported — see the [ACME section](#standard-acme-issuance-issueracme);
+the Cloudflare DNS provider there is written against the upstream
+implementation but still awaits verification with real credentials.
 
 ## Quick start
 
