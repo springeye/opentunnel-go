@@ -59,7 +59,7 @@ Environment variables (flag equivalents exist, flags win):
 |-----------|------------------------------------------|--------|
 | M0        | Skeleton: config, logging, store, /health, Docker, CI | done |
 | M1        | HTTP API (tunnel CRUD, certificate binding, error contract) + upstream vectors (names, api-retry) | done |
-| M2        | Bridge WebSocket (attach/ping/open/end/reset, frame limits) + control/frames vectors | todo |
+| M2        | Bridge WebSocket (attach/ping/open/end/reset, frame limits) + control/frames vectors | done |
 | M3        | SNI relay on :8443 + local CA issuer (certificate signing to ready) + HTTP_MODE=redirect | todo |
 | M4        | Rate limits, backpressure budgets, idle/half-close timeouts | todo |
 | M5        | End-to-end smoke with official CLI in container + full English README | todo |
