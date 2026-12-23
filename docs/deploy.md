@@ -69,3 +69,54 @@ do not want to depend on Cloudflare's published ranges, use mode B.
 Mode A buys Cloudflare's TLS termination edge and DDoS absorption at
 the cost of trusting Cloudflare's IP list and maintaining the firewall
 rule; mode B is simpler and rate limiting is exact.
+
+## Backups and restore
+
+Everything persistent lives in `./data/`: the SQLite database
+(`data/opentunnel.db`, WAL mode) and, under `ISSUER=local` only, the local
+CA. Under `ISSUER=acme` the database additionally holds the ACME
+account key (a P-256 JWK generated on first use when
+`ACME_ACCOUNT_KEY_JWK` is unset):
+
+- **A leaked database means a leaked ACME account key.** Whoever holds
+  it can act as your account at the ACME provider (request/revoke
+  certificates for your account). Keep backups mode 0600, never commit
+  or upload them anywhere unprotected, and treat `data/` itself the
+  same way on the host.
+- **Losing the database loses all issuance state**: tunnels, stored
+  CSRs, the ACME account key, the jobs. Certificates already issued
+  remain valid until expiry on the clients, but the server cannot
+  renew them (a fresh database starts a fresh ACME account). Back up
+  regularly.
+
+### Backup (online, no downtime)
+
+```sh
+scripts/backup.sh          # writes data-backups/<timestamp>-opentunnel.db
+```
+
+The script uses sqlite3's `.backup` command in a temporary container,
+so the snapshot is consistent even while the server is writing (WAL).
+Keep the output directory out of any public or synced location.
+
+### Restore
+
+```sh
+docker compose -f docker-compose.prod.yml stop server
+# replace the database and remove stale WAL side files
+mv data/backups-copy.db data/opentunnel.db      # the snapshot to restore
+rm -f data/opentunnel.db-wal data/opentunnel.db-shm
+docker compose -f docker-compose.prod.yml up -d server
+```
+
+Restoring a snapshot older than the current database rolls back tunnel
+identities and issuance state to that moment; clients keep their local
+identity and re-attach, and certificates recorded as issued in the
+snapshot resume renewing normally.
+
+### Data directory permissions
+
+On the host, restrict `data/` and `data-backups/` to the user running
+Docker Compose (the containers run as a non-root user; files they
+create are owner-writable): `chmod 700 data data-backups` and keep
+backups at `0600` (the backup script does this for its own output).
