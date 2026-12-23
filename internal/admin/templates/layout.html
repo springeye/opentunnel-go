@@ -1,0 +1,29 @@
+{{define "head"}}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Layout.Title}} · opentunnel-go admin</title>
+<link rel="stylesheet" href="/assets/admin.css">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="/">opentunnel-go <span>admin</span></a>
+  <nav>
+    <a href="/" {{if eq .Layout.Path "/"}}class="here"{{end}}>Tunnels</a>
+    <a href="/jobs" {{if eq .Layout.Path "/jobs"}}class="here"{{end}}>Jobs</a>
+    <a href="/logs" {{if eq .Layout.Path "/logs"}}class="here"{{end}}>Logs</a>
+    <a href="/live" {{if eq .Layout.Path "/live"}}class="here"{{end}}>Live</a>
+    <a href="/export">Export</a>
+  </nav>
+  {{if .Layout.Logout}}<a class="logout" href="/logout">Sign out</a>{{end}}
+</header>
+<main>
+{{end}}
+
+{{define "foot"}}
+</main>
+<script src="/assets/admin.js"></script>
+</body>
+</html>
+{{end}}

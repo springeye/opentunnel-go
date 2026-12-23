@@ -75,24 +75,35 @@ type Config struct {
 	// BUFFERED_BYTES_LIMIT, 256 MiB).
 	BufferedBytesLimit int
 
+	// AdminListen is the listen address for the admin console (M7).
+	// "off" (the default) disables the console entirely.
+	AdminListen string
+	// AdminToken is the login token for the admin console; required
+	// when AdminListen is not "off" (ADMIN_TOKEN).
+	AdminToken string
+	// LogRingLevel is the minimum level the admin console's in-memory
+	// log ring records (LOG_RING_LEVEL, default info). The stderr log
+	// keeps following LOG_LEVEL; the ring is a bypass subscription.
+	LogRingLevel string
+
 	// ACME configuration (upstream config.rs ACME_* / DNS_* /
 	// ISSUANCE_CONCURRENCY / ISSUANCE_RETRY_DELAY_MS). Used when
 	// Issuer is "acme".
-	ACMEURL                      string
-	ACMEEmail                    string
-	ACMEEABKid                   string
-	ACMEEABHMACKey               string
-	ACMEAccountKeyJWK            string
-	ACMECABundle                 string
-	ACMEDNSPropagationTimeoutMS  int
-	ACMEPollIntervalMS           int
-	DNSProvider                  string
-	DNSHook                      string
-	ChallTestSrvURL              string
-	CloudflareZoneID             string
-	CloudflareAPIToken           string
-	IssuanceConcurrency          int
-	IssuanceRetryDelayMS         int
+	ACMEURL                     string
+	ACMEEmail                   string
+	ACMEEABKid                  string
+	ACMEEABHMACKey              string
+	ACMEAccountKeyJWK           string
+	ACMECABundle                string
+	ACMEDNSPropagationTimeoutMS int
+	ACMEPollIntervalMS          int
+	DNSProvider                 string
+	DNSHook                     string
+	ChallTestSrvURL             string
+	CloudflareZoneID            string
+	CloudflareAPIToken          string
+	IssuanceConcurrency         int
+	IssuanceRetryDelayMS        int
 }
 
 // envOr returns the environment variable value or the fallback.
@@ -129,6 +140,10 @@ func Load(args []string) (*Config, error) {
 		IssuanceBacklogLimit:    200,
 		TrustedProxyRanges:      "",
 		BufferedBytesLimit:      256 * 1024 * 1024,
+
+		AdminListen:  envOr("ADMIN_LISTEN", "off"),
+		AdminToken:   envOr("ADMIN_TOKEN", ""),
+		LogRingLevel: "info",
 
 		ACMEURL:                     envOr("ACME_URL", "https://acme-v02.api.letsencrypt.org/directory"),
 		ACMEEmail:                   envOr("ACME_EMAIL", ""),
@@ -210,6 +225,9 @@ func Load(args []string) (*Config, error) {
 	fs.IntVar(&cfg.IssuanceBacklogLimit, "issuance-backlog-limit", cfg.IssuanceBacklogLimit, "issuances in flight before new ones are refused (ISSUANCE_BACKLOG_LIMIT)")
 	fs.StringVar(&cfg.TrustedProxyRanges, "trusted-proxy-ranges", cfg.TrustedProxyRanges, "CIDRs whose CF-Connecting-IP names the client; off trusts none (TRUSTED_PROXY_RANGES)")
 	fs.IntVar(&cfg.BufferedBytesLimit, "buffered-bytes-limit", cfg.BufferedBytesLimit, "bytes of connection data held in memory at once (BUFFERED_BYTES_LIMIT)")
+	fs.StringVar(&cfg.AdminListen, "admin-listen", cfg.AdminListen, "admin console listen address, off disables it (ADMIN_LISTEN)")
+	fs.StringVar(&cfg.AdminToken, "admin-token", cfg.AdminToken, "admin console login token (ADMIN_TOKEN)")
+	fs.StringVar(&cfg.LogRingLevel, "log-ring-level", cfg.LogRingLevel, "minimum level the admin console's log ring records (LOG_RING_LEVEL)")
 	fs.StringVar(&cfg.ACMEURL, "acme-url", cfg.ACMEURL, "ACME directory URL (ACME_URL)")
 	fs.StringVar(&cfg.ACMEEmail, "acme-email", cfg.ACMEEmail, "ACME account contact (ACME_EMAIL)")
 	fs.StringVar(&cfg.ACMEEABKid, "acme-eab-kid", cfg.ACMEEABKid, "external account binding key ID (ACME_EAB_KID)")
@@ -282,6 +300,9 @@ func (c *Config) Validate() error {
 		}
 	default:
 		return fmt.Errorf("invalid ISSUER %q: must be local or acme", c.Issuer)
+	}
+	if c.AdminListen != "off" && c.AdminToken == "" {
+		return fmt.Errorf("ADMIN_TOKEN is required when ADMIN_LISTEN is not off")
 	}
 	for _, e := range []struct {
 		name  string

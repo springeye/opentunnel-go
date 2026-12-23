@@ -1,0 +1,77 @@
+{{define "tunnel.html"}}
+{{template "head" .}}
+<h1>Tunnel {{.T.ID}} {{if .T.DeletedAt}}<span class="badge offline">deleted</span>{{end}}</h1>
+
+<div class="grid2">
+  <section>
+    <h2>Record</h2>
+    <table class="kv">
+      <tr><th>Hostname</th><td><code>{{.T.Hostname}}</code></td></tr>
+      <tr><th>State</th><td>{{if .T.Online}}<span class="badge online">online</span>{{else}}<span class="badge offline">offline</span>{{end}} {{.T.State}}</td></tr>
+      <tr><th>Created</th><td>{{.T.CreatedAt}}</td></tr>
+      <tr><th>Last connected</th><td>{{.T.LastSeen}}</td></tr>
+      {{if .T.DeletedAt}}<tr><th>Deleted</th><td>{{.T.DeletedAt}}</td></tr>{{end}}
+    </table>
+
+    <h2>Certificate</h2>
+    {{if .T.CertID}}
+    <table class="kv">
+      <tr><th>ID</th><td><code>{{.T.CertID}}</code></td></tr>
+      <tr><th>State</th><td><span class="badge cert-{{.T.CertState}}">{{.T.CertState}}</span></td></tr>
+      {{if .T.CertExpiry}}<tr><th>Expires</th><td>{{.T.CertExpiry}}</td></tr>{{end}}
+      {{if .T.ChainSummary}}<tr><th>Chain</th><td>{{.T.ChainSummary}}</td></tr>{{end}}
+      {{if .T.CertFailed}}<tr><th>Failure</th><td class="error">{{.T.CertFailed}}</td></tr>{{end}}
+    </table>
+    {{else}}<p>No certificate bound.</p>{{end}}
+
+    <h2>CSR identifiers</h2>
+    <p>{{range .T.Identifiers}}<code>{{.}}</code> {{end}}</p>
+  </section>
+
+  <section>
+    <h2>Operations</h2>
+    {{if not .T.DeletedAt}}
+    <form method="post" action="/tunnel/{{.T.ID}}/renew" class="inline">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <button type="submit" {{if .T.RenewDisabled}}disabled{{end}}>Renew now</button>
+    </form>
+    <a class="button danger" href="/tunnel/{{.T.ID}}/delete">Delete…</a>
+    {{end}}
+
+    <h2>Bridge sessions</h2>
+    {{if .T.Sessions}}
+    <table class="list">
+      <thead><tr><th>Session</th><th>Routes</th><th>Conns</th><th>Last seen</th><th></th></tr></thead>
+      <tbody>
+      {{range .T.Sessions}}
+        <tr>
+          <td><code>{{.ID}}</code></td>
+          <td>{{.Routes}}</td>
+          <td>{{.Conns}}</td>
+          <td>{{.LastSeen}}</td>
+          <td>{{if .Attached}}<span class="badge online">attached</span>{{else}}<span class="badge offline">registering</span>{{end}}</td>
+        </tr>
+      {{end}}
+      </tbody>
+    </table>
+    {{else}}<p>No live bridge sessions ({{.T.Claims}} claimed route(s)).</p>{{end}}
+
+    <h2>Connections</h2>
+    {{if .T.Conns}}
+    <table class="list">
+      <thead><tr><th>Conn</th><th>Visitor</th><th>Bytes in</th><th>Bytes out</th></tr></thead>
+      <tbody>
+      {{range .T.Conns}}
+        <tr><td>#{{.Conn}}</td><td><code>{{.Peer}}</code></td><td>{{.In}}</td><td>{{.Out}}</td></tr>
+      {{end}}
+      </tbody>
+    </table>
+    {{else}}<p>No carried connections.</p>{{end}}
+  </section>
+</div>
+
+<details><summary>Raw record JSON</summary>
+<pre class="raw">{{.T.Raw}}</pre>
+</details>
+{{template "foot" .}}
+{{end}}

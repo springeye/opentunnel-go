@@ -1,0 +1,22 @@
+{{define "logs.html"}}
+{{template "head" .}}
+<h1>Logs <small>(in-memory ring, newest last)</small></h1>
+<p class="filter">
+  Level:
+  {{range .Levels}}
+    {{if eq . $.Level}}<strong>{{if .}}{{.}}{{else}}all{{end}}</strong>{{else}}<a href="/logs?level={{.}}">{{if .}}{{.}}{{else}}all{{end}}</a>{{end}}
+  {{end}}
+  <label><input type="checkbox" id="follow" checked> follow</label>
+</p>
+<table class="list" id="log-table">
+  <thead><tr><th>#</th><th>Time</th><th>Level</th><th>Message</th></tr></thead>
+  <tbody id="log-body">
+  {{range .Entries}}
+    <tr class="log-{{.Level}}"><td>{{.Seq}}</td><td>{{.Time}}</td><td>{{.Level}}</td><td>{{.Msg}} {{.Attrs}}</td></tr>
+  {{else}}
+    <tr><td colspan="4" class="empty">Nothing recorded yet.</td></tr>
+  {{end}}
+  </tbody>
+</table>
+{{template "foot" .}}
+{{end}}

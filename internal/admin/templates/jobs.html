@@ -1,0 +1,34 @@
+{{define "jobs.html"}}
+{{template "head" .}}
+<div class="cards">
+  <div class="card"><div class="num">{{.Pending}}</div><div class="label">pending</div></div>
+  <div class="card"><div class="num">{{.Done}}</div><div class="label">done</div></div>
+  <div class="card"><div class="num">{{.Failed}}</div><div class="label">failed</div></div>
+  <div class="card"><div class="num">{{.Abandoned}}</div><div class="label">abandoned</div></div>
+  <div class="card">
+    {{if .LimitOff}}<div class="num">off</div><div class="label">backlog limit</div>
+    {{else}}<div class="num">{{.Pending}}/{{.Limit}}</div><div class="label">pending vs ISSUANCE_BACKLOG_LIMIT{{if .Backlogged}} — BACKLOGGED{{end}}</div>{{end}}
+  </div>
+</div>
+<table class="list">
+  <thead><tr><th>Certificate</th><th>Tunnel</th><th>Kind</th><th>Status</th><th>Attempts</th><th>Next run</th><th>Lease</th><th>Last error</th><th>Created</th></tr></thead>
+  <tbody>
+  {{range .Rows}}
+    <tr>
+      <td><code>{{.CertificateID}}</code></td>
+      <td>{{if .TunnelID}}<a href="/tunnel/{{.TunnelID}}">{{.TunnelID}}</a>{{else}}<em>server</em>{{end}}</td>
+      <td>{{.Kind}}</td>
+      <td><span class="badge job-{{.Status}}">{{.Status}}</span></td>
+      <td>{{.Attempts}}</td>
+      <td>{{.RunAt}}</td>
+      <td>{{.Lease}}</td>
+      <td class="error">{{.LastError}}</td>
+      <td>{{.CreatedAt}}</td>
+    </tr>
+  {{else}}
+    <tr><td colspan="9" class="empty">No jobs recorded.</td></tr>
+  {{end}}
+  </tbody>
+</table>
+{{template "foot" .}}
+{{end}}

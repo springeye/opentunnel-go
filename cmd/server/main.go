@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/springeye/opentunnel-go/internal/acme"
+	"github.com/springeye/opentunnel-go/internal/admin"
 	"github.com/springeye/opentunnel-go/internal/bridge"
 	"github.com/springeye/opentunnel-go/internal/cert"
 	"github.com/springeye/opentunnel-go/internal/config"
@@ -48,7 +49,10 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	logger := logging.New(cfg.LogLevel, cfg.LogFormat)
+	// The admin console's log ring is a bypass subscriber alongside
+	// the stderr handler (LOG_FORMAT/LOG_LEVEL unchanged; M7).
+	ring := logging.NewRing(1000, cfg.LogRingLevel)
+	logger := logging.NewWithRing(cfg.LogLevel, cfg.LogFormat, ring)
 	slog.SetDefault(logger)
 	logger.Info("starting opentunnel-go",
 		"domain", cfg.Domain,
@@ -214,6 +218,34 @@ func run() error {
 		}()
 	}
 
+	// The admin console (M7): its own port, entirely absent when
+	// ADMIN_LISTEN=off (the config validation requires ADMIN_TOKEN).
+	var adminSrv *http.Server
+	adminErr := make(chan error, 1)
+	if cfg.AdminListen != "off" {
+		console, err := admin.New(admin.Options{
+			Store:   st,
+			Tunnels: tunnels,
+			Bridges: bridges,
+			Limits:  limiter,
+			Ring:    ring,
+			Domain:  cfg.Domain,
+			Token:   cfg.AdminToken,
+		})
+		if err != nil {
+			return err
+		}
+		adminSrv = &http.Server{
+			Addr:              cfg.AdminListen,
+			Handler:           console.Handler(),
+			ReadHeaderTimeout: 10 * time.Second,
+		}
+		go func() {
+			logger.Info("admin console listening", "addr", cfg.AdminListen)
+			adminErr <- adminSrv.ListenAndServe()
+		}()
+	}
+
 	select {
 	case <-ctx.Done():
 		logger.Info("shutdown signal received")
@@ -225,9 +257,15 @@ func run() error {
 		if err != nil && !errors.Is(err, http.ErrServerClosed) {
 			return err
 		}
+	case err := <-adminErr:
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			return err
+		}
 	}
 
-	// Graceful shutdown of both listeners.
+	// Graceful shutdown: stop the listeners first (relay, plain HTTP,
+	// admin), then wait for the issuance jobs to finish before the
+	// store closes (the deferred st.Close runs last).
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	relayServer.Close()
@@ -235,6 +273,14 @@ func run() error {
 		if err := httpSrv.Shutdown(shutdownCtx); err != nil {
 			logger.Error("http shutdown", "err", err)
 		}
+	}
+	if adminSrv != nil {
+		if err := adminSrv.Shutdown(shutdownCtx); err != nil {
+			logger.Error("admin shutdown", "err", err)
+		}
+	}
+	if runner != nil {
+		runner.WaitIdle()
 	}
 	logger.Info("bye")
 	return nil

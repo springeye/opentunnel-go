@@ -1,0 +1,35 @@
+{{define "dashboard.html"}}
+{{template "head" .}}
+<div class="cards">
+  <div class="card"><div class="num">{{.Online}}</div><div class="label">tunnels online</div></div>
+  <div class="card"><div class="num">{{.Active}}</div><div class="label">active connections</div></div>
+  <div class="card"><div class="num">{{.Pending}}</div><div class="label">pending jobs</div></div>
+  <div class="card"><div class="num">{{.RateLimited}}</div><div class="label">rate-limited events</div></div>
+</div>
+<p>
+  <a class="button" href="/tunnels/new">+ New tunnel</a>
+</p>
+<table class="list">
+  <thead>
+    <tr><th>Hostname</th><th>State</th><th>Certificate</th><th>Expiry</th><th>Bridges</th><th>Claimed routes</th><th>Created</th><th>Last connected</th><th></th></tr>
+  </thead>
+  <tbody>
+  {{range .Rows}}
+    <tr>
+      <td><a href="/tunnel/{{.ID}}">{{.Hostname}}</a></td>
+      <td>{{if .Online}}<span class="badge online">online</span>{{else}}<span class="badge offline">offline</span>{{end}}</td>
+      <td><span class="badge cert-{{.Badge.State}}">{{.Badge.State}}</span></td>
+      <td>{{.Badge.Expiry}}</td>
+      <td>{{if .Online}}yes{{else}}-{{end}}</td>
+      <td>{{.Claims}}</td>
+      <td>{{.CreatedAt}}</td>
+      <td>{{.LastSeen}}</td>
+      <td><a href="/tunnel/{{.ID}}">details</a></td>
+    </tr>
+  {{else}}
+    <tr><td colspan="9" class="empty">No tunnels yet.</td></tr>
+  {{end}}
+  </tbody>
+</table>
+{{template "foot" .}}
+{{end}}

@@ -1,0 +1,23 @@
+{{define "live.html"}}
+{{template "head" .}}
+<h1>Live monitor <small>(1s polling of /live/stats)</small></h1>
+<div class="cards">
+  <div class="card"><div class="num" id="stat-online">–</div><div class="label">tunnels online</div></div>
+  <div class="card"><div class="num" id="stat-bridges">–</div><div class="label">bridges</div></div>
+  <div class="card"><div class="num" id="stat-active">–</div><div class="label">active connections</div></div>
+  <div class="card"><div class="num" id="stat-pending">–</div><div class="label">pending jobs</div></div>
+</div>
+<canvas id="chart" width="920" height="260"></canvas>
+<dl class="legend">
+  <dt><span class="swatch c1"></span> active connections</dt>
+  <dt><span class="swatch c2"></span> bytes/s (in + out)</dt>
+</dl>
+<table class="kv" id="counters">
+  <tr><th>Bytes in</th><td id="c-bin">–</td><th>Bytes out</th><td id="c-bout">–</td></tr>
+  <tr><th>Conns opened</th><td id="c-open">–</td><th>Conns closed</th><td id="c-close">–</td></tr>
+  <tr><th>Resets: client_io</th><td id="c-io">–</td><th>visitor_stall</th><td id="c-stall">–</td></tr>
+  <tr><th>idle</th><td id="c-idle">–</td><th>backlog</th><td id="c-backlog">–</td></tr>
+  <tr><th>Rate-limited events</th><td id="c-rate">–</td><th>Jobs done/failed</th><td id="c-jobs">–</td></tr>
+</table>
+{{template "foot" .}}
+{{end}}

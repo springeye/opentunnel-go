@@ -1,0 +1,43 @@
+{{define "tunnel_new.html"}}
+{{template "head" .}}
+<h1>New tunnel</h1>
+{{if .Error}}<p class="error">{{.Error}}</p>{{end}}
+<p>The server generates a random hostname under <code>*.{{.Domain}}</code> and shows the
+bearer token once. Custom names are not supported.</p>
+<form method="post" action="/tunnels/new" class="stack">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <label for="name">Hostname prefix (advisory only — the server picks a random ID)</label>
+  <input type="password" id="name" name="name" disabled placeholder="random">
+  <button type="submit">Create tunnel</button>
+</form>
+{{template "foot" .}}
+{{end}}
+
+{{define "tunnel_token.html"}}
+{{template "head" .}}
+<h1>Tunnel created</h1>
+<p>The bearer token is shown <strong>only this once</strong> — store it now, it cannot be
+recovered later (only its hash is kept).</p>
+<div class="token-box">
+  <code id="one-time-token">{{.Token}}</code>
+  <button type="button" class="copy-btn" data-copy="one-time-token">Copy</button>
+</div>
+<p>Hostname: <code>{{.Host}}</code></p>
+<p class="warn">Anyone with this token can attach a bridge and serve traffic on this tunnel.</p>
+<p><a class="button" href="/tunnel/{{.ID}}">Open the tunnel's page</a>
+<meta http-equiv="refresh" content="30;url=/tunnel/{{.ID}}"></p>
+{{template "foot" .}}
+{{end}}
+
+{{define "tunnel_delete.html"}}
+{{template "head" .}}
+<h1>Delete tunnel {{.T.ID}}?</h1>
+<p>This soft-deletes <code>{{.T.Hostname}}</code>, closes its live bridges immediately
+(close 1000 "deleted") and releases their routes. Stored records stay for the export.</p>
+<form method="post" action="/tunnel/{{.T.ID}}/delete" class="stack">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <button type="submit" class="danger">Delete permanently</button>
+  <a class="button" href="/tunnel/{{.T.ID}}">Cancel</a>
+</form>
+{{template "foot" .}}
+{{end}}
