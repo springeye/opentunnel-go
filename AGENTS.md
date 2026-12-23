@@ -24,6 +24,9 @@ through Docker:
 ```sh
 docker compose run --rm test go test ./...   # tests
 docker compose run --rm test go vet ./...    # vet
+task race                                    # tests with -race (needs CGO: the compose test service
+                                             # defaults to CGO_ENABLED=0; task race enables it and
+                                             # installs gcc/musl-dev in the container)
 docker build -t opentunnel-go:dev .  # build image
 docker compose up -d server                  # run
 docker compose down                          # stop

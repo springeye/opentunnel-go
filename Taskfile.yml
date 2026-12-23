@@ -6,6 +6,11 @@ tasks:
     cmds:
       - docker compose run --rm test go test ./...
 
+  race:
+    desc: Run all tests with the race detector (needs CGO; installs gcc in the container)
+    cmds:
+      - docker compose run --rm -e CGO_ENABLED=1 test sh -c "apk add --no-cache gcc musl-dev >/dev/null && go test -race ./... -count=1 -timeout 600s"
+
   vet:
     desc: Run go vet inside a container
     cmds:
