@@ -51,10 +51,16 @@ Install go-task if missing: `scoop install go-task` or `winget install Task.Task
 ## Configuration
 
 Environment variables (flag equivalents exist, flags win):
-`OPENTUNNEL_DOMAIN` (default `localhost`), `TLS_LISTEN` (`:8443`),
-`HTTP_LISTEN` (`:8080`), `HTTP_MODE` (`serve`; `redirect` planned for M3),
-`LOG_LEVEL` (`info`), `LOG_FORMAT` (`json`|`text`), `DATABASE_FILE`
-(`./data/opentunnel.db`), `ISSUER` (only `local` supported).
+`OPENTUNNEL_DOMAIN` (default `localhost`), `TLS_LISTEN` (`:8443`, the SNI
+relay), `HTTP_LISTEN` (`:8080`, `off` disables), `HTTP_MODE` (`serve` or
+`redirect`; `redirect` answers /health and 301s everything else to HTTPS —
+compose keeps `serve` for local development, upstream production runs
+`redirect`), `LOG_LEVEL` (`info`), `LOG_FORMAT` (`json`|`text`),
+`DATABASE_FILE` (`./data/opentunnel.db`), `ISSUER` (only `local`),
+`TLS_CERT_FILE` + `TLS_KEY_FILE` (explicit API-domain certificate; both or
+neither, wins over the local CA), `LOCAL_CA_FILE`
+(`./data/local-ca.pem`, where the local CA certificate is written),
+`LOCAL_CA_VALIDITY_DAYS` (`90`, validity of locally signed certificates).
 
 ## Milestones
 
@@ -63,7 +69,7 @@ Environment variables (flag equivalents exist, flags win):
 | M0        | Skeleton: config, logging, store, /health, Docker, CI | done |
 | M1        | HTTP API (tunnel CRUD, certificate binding, error contract) + upstream vectors (names, api-retry) | done |
 | M2        | Bridge WebSocket (attach/ping/open/end/reset, frame limits) + control/frames vectors | done |
-| M3        | SNI relay on :8443 + local CA issuer (certificate signing to ready) + HTTP_MODE=redirect | todo |
+| M3        | SNI relay on :8443 + local CA issuer (certificate signing to ready) + HTTP_MODE=redirect | done |
 | M4        | Rate limits, backpressure budgets, idle/half-close timeouts | todo |
 | M5        | End-to-end smoke with official CLI in container + full English README | todo |
 
