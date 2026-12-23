@@ -7,6 +7,7 @@ package admin
 
 import (
 	"embed"
+	"errors"
 	"html/template"
 	"log/slog"
 	"net/http"
@@ -141,13 +142,26 @@ func (s *Server) auth(next http.HandlerFunc) http.Handler {
 			return
 		}
 		if r.Method == http.MethodPost {
-			if err := r.ParseForm(); err != nil || r.FormValue("csrf") != sess.csrf {
+			if err := parseForm(r); err != nil || r.FormValue("csrf") != sess.csrf {
 				http.Error(w, "forbidden", http.StatusForbidden)
 				return
 			}
 		}
 		next(w, r)
 	})
+}
+
+// parseForm parses the request's body, urlencoded and multipart
+// alike: ParseMultipartForm runs ParseForm first, so the values are
+// in r.Form either way — for a urlencoded body it answers
+// http.ErrNotMultipart, which is not an error here. Plain ParseForm
+// would leave a multipart body unparsed and every FormValue empty
+// (FormValue only parses the body itself when r.Form is still nil).
+func parseForm(r *http.Request) error {
+	if err := r.ParseMultipartForm(8 << 20); err != nil && !errors.Is(err, http.ErrNotMultipart) {
+		return err
+	}
+	return nil
 }
 
 // render executes one page template with the shared layout data.

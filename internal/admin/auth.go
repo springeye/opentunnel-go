@@ -88,7 +88,7 @@ func (s *Server) handleLoginPage(w http.ResponseWriter, r *http.Request) {
 // handleLogin checks the CSRF pair and the token (constant time) and
 // issues the session cookie.
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
-	if err := r.ParseForm(); err != nil {
+	if err := parseForm(r); err != nil {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}

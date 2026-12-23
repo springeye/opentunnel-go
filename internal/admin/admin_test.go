@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"bytes"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -10,6 +11,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -160,6 +162,71 @@ func TestSecurityHeadersOnEveryResponse(t *testing.T) {
 			t.Fatalf("%s Cache-Control = %q, want no-store", path, got)
 		}
 	}
+}
+
+// postMultipart POSTs the fields as a multipart/form-data body (what
+// curl -F and <form enctype="multipart/form-data"> send).
+func postMultipart(t *testing.T, srv *httptest.Server, path string, fields map[string]string, client *http.Client) *http.Response {
+	t.Helper()
+	var buf bytes.Buffer
+	writer := multipart.NewWriter(&buf)
+	for name, value := range fields {
+		if err := writer.WriteField(name, value); err != nil {
+			t.Fatalf("write field %s: %v", name, err)
+		}
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatalf("close multipart: %v", err)
+	}
+	req, err := http.NewRequest(http.MethodPost, srv.URL+path, &buf)
+	if err != nil {
+		t.Fatalf("build %s: %v", path, err)
+	}
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	if client == nil {
+		client = http.DefaultClient
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatalf("POST %s: %v", path, err)
+	}
+	return resp
+}
+
+func TestLoginAcceptsMultipartForm(t *testing.T) {
+	srv, _, _ := newTestServer(t)
+	client := anonymousClient(t, srv)
+	csrf := loginCSRFWith(t, client, srv)
+	resp := postMultipart(t, srv, "/login", map[string]string{"csrf": csrf, "token": testToken}, client)
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("multipart login = %d, want 303", resp.StatusCode)
+	}
+	if loc := resp.Header.Get("Location"); loc != "/" {
+		t.Fatalf("Location = %q, want /", loc)
+	}
+}
+
+func TestAdminPostsAcceptMultipartForm(t *testing.T) {
+	srv, client, st := newTestServer(t)
+	// The auth middleware's CSRF gate must accept a multipart body:
+	// create a tunnel with one (the middleware previously read the
+	// csrf field as empty and answered 403).
+	resp := postMultipart(t, srv, "/tunnels/new", map[string]string{"csrf": csrfFor(t, srv, client)}, client)
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("multipart create = %d, want 200", resp.StatusCode)
+	}
+	if !strings.Contains(bodyText(resp), "one-time") {
+		t.Fatalf("multipart create did not reach the token page")
+	}
+	_ = st
+}
+
+// bodyText reads and drains a response body.
+func bodyText(resp *http.Response) string {
+	b, _ := io.ReadAll(resp.Body)
+	return string(b)
 }
 
 func TestLoginRejectsWrongToken(t *testing.T) {

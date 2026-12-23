@@ -104,13 +104,13 @@ func levelOrder(name string) int {
 
 // liveStats is GET /live/stats' JSON shape.
 type liveStats struct {
-	TunnelsOnline     int       `json:"tunnels_online"`
-	Bridges           int       `json:"bridges"`
-	Connections       conns     `json:"connections"`
-	Bytes             bytes     `json:"bytes"`
-	Resets            resets    `json:"resets"`
-	RateLimitedEvents int64     `json:"rate_limited_events"`
-	Jobs              jobsStats `json:"jobs"`
+	TunnelsOnline     int        `json:"tunnels_online"`
+	Bridges           int        `json:"bridges"`
+	Connections       conns      `json:"connections"`
+	Bytes             bytesStats `json:"bytes"`
+	Resets            resets     `json:"resets"`
+	RateLimitedEvents int64      `json:"rate_limited_events"`
+	Jobs              jobsStats  `json:"jobs"`
 }
 
 type conns struct {
@@ -123,8 +123,6 @@ type bytesStats struct {
 	In  int64 `json:"in"`
 	Out int64 `json:"out"`
 }
-
-type bytes = bytesStats
 
 type resets struct {
 	ClientIO     int64 `json:"client_io"`
@@ -170,7 +168,7 @@ func (s *Server) handleLiveStats(w http.ResponseWriter, r *http.Request) {
 		TotalOpened: m.ConnsOpened,
 		TotalClosed: m.ConnsClosed,
 	}
-	stats.Bytes = bytes{In: m.BytesIn, Out: m.BytesOut}
+	stats.Bytes = bytesStats{In: m.BytesIn, Out: m.BytesOut}
 	stats.Resets = resets{
 		ClientIO:     m.ResetsIO,
 		VisitorStall: m.ResetsStall,
