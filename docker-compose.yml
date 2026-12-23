@@ -7,7 +7,10 @@ services:
       LOG_LEVEL: info
       LOG_FORMAT: json
       DATABASE_FILE: /data/opentunnel.db
-      # HTTP_MODE: serve
+      # Local development keeps the plaintext API on 8080. The default
+      # is "serve"; upstream production runs "redirect" (HTTP 301 to
+      # HTTPS on this port, /health still 200).
+      HTTP_MODE: serve
       # ISSUER: local
     volumes:
       - ./data:/data
