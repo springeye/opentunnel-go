@@ -194,3 +194,29 @@ cp data-backups/<timestamp>-opentunnel.db data/opentunnel.db
 # 3. Start again
 docker compose -f docker-compose.prod.yml up -d server
 ```
+
+## PROXY protocol on the ingress
+
+Conclusion (checked against upstream `docs/protocol.md` and this
+implementation): **no PROXY protocol header is expected on anything
+the server receives**.
+
+- Upstream's PROXY protocol support is an *outbound* per-route client
+  option (`proxy_protocol` / `proxyProtocol`): the client writes the
+  header to the route **target** behind it, built from the `open`
+  frame's `peer` field. It never travels toward the server.
+- On the ingress, visitors send a bare TLS ClientHello first (`open`
+  carries `peer`, which the server fills in itself), and this server's
+  SNI relay does not parse a PROXY protocol header either
+  (`internal/relay/relay.go` — `Accepted.Peer` is the TCP peer
+  address).
+
+Practical consequences: a fronting reverse proxy on :8443 (nginx
+stream, Cloudflare Tunnel, HAProxy) must **not** be configured to
+send a PROXY protocol header to this server - the header bytes would
+be interpreted as the start of a TLS ClientHello and break every
+connection. To learn real visitor IPs at the HTTP API, use the
+`TRUSTED_PROXY_RANGES` + `CF-Connecting-IP` mechanism instead (see
+"Rate limiting and topology" above). The tunnel-side equivalent of
+PROXY protocol exists out of the box: the client's per-route
+`proxy_protocol` option emits the header toward your application.

@@ -68,6 +68,16 @@ on a real domain, map `:443` to `:8443`, keep `HTTP_MODE=redirect` (it
 answers `/health` and 301s everything else to HTTPS), and use ACME —
 see the next section.
 
+In production you can also disable the plaintext port entirely
+(`HTTP_LISTEN=off`), serving nothing but the TLS relay on `:8443`.
+Trade-off: the image `HEALTHCHECK` probes
+`http://127.0.0.1:8080/health`, so with `HTTP_LISTEN=off` the container
+reports unhealthy unless you override the healthcheck (for example to
+a TLS probe against `:8443`). The recommended production setup is
+`HTTP_MODE=redirect` with 8080 kept bound **inside** the container
+(for the healthcheck) but not published — that is what
+`docker-compose.prod.yml` does.
+
 ## Standard ACME issuance (ISSUER=acme)
 
 With `ISSUER=acme` the server issues certificates through standard
