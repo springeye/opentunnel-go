@@ -85,7 +85,7 @@ memory at once).
 | M2        | Bridge WebSocket (attach/ping/open/end/reset, frame limits) + control/frames vectors | done |
 | M3        | SNI relay on :8443 + local CA issuer (certificate signing to ready) + HTTP_MODE=redirect | done |
 | M4        | Rate limits, backpressure budgets, idle/half-close timeouts | done |
-| M5        | End-to-end smoke with official CLI in container + full English README | todo |
+| M5        | End-to-end smoke with official CLI in container + full English README | done |
 
 ## Commits
 
