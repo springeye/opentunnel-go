@@ -8,11 +8,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
 
 	"github.com/springeye/opentunnel-go/internal/bridge"
+	"github.com/springeye/opentunnel-go/internal/limits"
 	"github.com/springeye/opentunnel-go/internal/service"
 	"github.com/springeye/opentunnel-go/internal/store"
 	"github.com/springeye/opentunnel-go/internal/tunnel"
@@ -26,6 +28,7 @@ type API struct {
 	store   *store.Store
 	tunnels *service.Service
 	bridges *bridge.Manager
+	limits  *limits.Limits
 }
 
 // New creates the API backed by the given store and tunnel service.
@@ -36,6 +39,28 @@ func New(st *store.Store, tunnels *service.Service) *API {
 // SetBridges wires the bridge manager, enabling the
 // GET /api/tunnel/:id/connect WebSocket route (M2).
 func (a *API) SetBridges(m *bridge.Manager) { a.bridges = m }
+
+// SetLimits wires the rate limits (M4): create is counted per client
+// address, and the backlog gates both create and bind.
+func (a *API) SetLimits(l *limits.Limits) { a.limits = l }
+
+// clientIP resolves the client behind the request: the CF-Connecting-IP
+// header only from trusted proxies, otherwise the TCP peer address
+// (upstream http.rs's Source + TrustedProxies::client).
+func (a *API) clientIP(r *http.Request) net.IP {
+	source, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		source = r.RemoteAddr
+	}
+	ip := net.ParseIP(source)
+	if ip == nil {
+		ip = net.IPv4(127, 0, 0, 1)
+	}
+	if a.limits == nil {
+		return ip
+	}
+	return a.limits.Proxies().Client(ip, r.Header.Get("CF-Connecting-IP"))
+}
 
 // Handler returns the root http.Handler with all routes registered.
 // Without a bridge manager (M1) requests to the connect route fall
@@ -171,8 +196,7 @@ func writeHostnameUnavailable(w http.ResponseWriter, name string) {
 }
 
 // 503: {"_tag":"ServiceUnavailableError","message":...} with a
-// Retry-After header. Real rate limits and backpressure are M4; M1
-// only guarantees this shape on internal errors.
+// Retry-After header.
 func writeUnavailable(w http.ResponseWriter, message string) {
 	w.Header().Set("Retry-After", retryAfterSeconds(1000))
 	writeOrdered(w, http.StatusServiceUnavailable,
@@ -181,13 +205,32 @@ func writeUnavailable(w http.ResponseWriter, message string) {
 	)
 }
 
+// writeBacklogged is the 503 while the issuance queue is full
+// (upstream http.rs backlogged): Retry-After of BACKLOG_RETRY_MS.
+func writeBacklogged(w http.ResponseWriter) {
+	w.Header().Set("Retry-After", retryAfterSeconds(limits.BacklogRetryMS))
+	writeOrdered(w, http.StatusServiceUnavailable,
+		orderedField{"_tag", "ServiceUnavailableError"},
+		orderedField{"message", "certificate issuance is busy; try again later"},
+	)
+}
+
 // 429: {"_tag":"RateLimitedError","message":...} with Retry-After.
-// Not produced by M1 logic; the shape is here for M4 and the vectors.
+// The message gains "; try again in <when>" like upstream
+// http.rs rate_limited (minutes, at least one).
 func writeRateLimited(w http.ResponseWriter, message string, afterMS int64) {
+	minutes := (afterMS + 59_999) / 60_000
+	if minutes < 1 {
+		minutes = 1
+	}
+	when := fmt.Sprintf("%d minutes", minutes)
+	if minutes == 1 {
+		when = "a minute"
+	}
 	w.Header().Set("Retry-After", retryAfterSeconds(afterMS))
 	writeOrdered(w, http.StatusTooManyRequests,
 		orderedField{"_tag", "RateLimitedError"},
-		orderedField{"message", message},
+		orderedField{"message", fmt.Sprintf("%s; try again in %s", message, when)},
 	)
 }
 
@@ -256,6 +299,23 @@ func (a *API) handleCreate(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
+	// Creating a tunnel is limited per client address, and refused
+	// while the issuance queue is full (upstream http.rs create).
+	if a.limits != nil {
+		verdict, err := a.limits.Create(r.Context(), a.clientIP(r))
+		if err != nil {
+			writeUnavailable(w, "rate limit")
+			return
+		}
+		if !verdict.Allowed {
+			writeRateLimited(w, "Too many tunnels created from this address", verdict.RetryAfterMS)
+			return
+		}
+		if a.limits.Backlogged(r.Context()) {
+			writeBacklogged(w)
+			return
+		}
+	}
 	created, err := a.tunnels.Create(r.Context())
 	if err != nil {
 		var unavailable *service.HostnameUnavailableError
@@ -322,6 +382,8 @@ func (a *API) handleBind(w http.ResponseWriter, r *http.Request) {
 			hostname   *service.InvalidHostnameError
 			progress   *service.InProgressError
 			invalidReq *service.InvalidRequestError
+			limited    *service.IssuanceRateLimitedError
+			backlogged *service.BacklogError
 		)
 		switch {
 		case errors.Is(err, service.ErrNotFound):
@@ -332,6 +394,10 @@ func (a *API) handleBind(w http.ResponseWriter, r *http.Request) {
 			writeInvalidHostname(w, hostname.Provided, hostname.Expected)
 		case errors.As(err, &progress):
 			writeInProgress(w, id)
+		case errors.As(err, &limited):
+			writeRateLimited(w, limited.Error(), limited.RetryAfterMS)
+		case errors.As(err, &backlogged):
+			writeBacklogged(w)
 		case errors.As(err, &invalidReq):
 			writeInvalidRequest(w, invalidReq.Message)
 		default:

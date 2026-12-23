@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/springeye/opentunnel-go/internal/bridge"
+	"github.com/springeye/opentunnel-go/internal/limits"
 	"github.com/springeye/opentunnel-go/internal/store"
 	"github.com/springeye/opentunnel-go/internal/tunnel"
 )
@@ -20,6 +21,21 @@ var (
 	ErrUnauthorized  = errors.New("invalid bearer token")
 	ErrNoCertificate = errors.New("certificate not found")
 )
+
+// IssuanceRateLimitedError reports the tunnel asked for too many new
+// certificates lately (upstream Bind::RateLimited; the HTTP layer
+// answers 429 with Retry-After).
+type IssuanceRateLimitedError struct{ RetryAfterMS int64 }
+
+func (e *IssuanceRateLimitedError) Error() string {
+	return "Too many new certificates requested for this tunnel"
+}
+
+// BacklogError reports a full issuance queue (upstream Bind::Backlogged;
+// answered 503 with Retry-After).
+type BacklogError struct{}
+
+func (e *BacklogError) Error() string { return "certificate issuance is busy; try again later" }
 
 // InvalidRequestError reports a CSR that does not parse.
 type InvalidRequestError struct{ Message string }
@@ -72,11 +88,16 @@ type Service struct {
 	domain  string
 	bridges *bridge.Manager
 	issuer  Issuer
+	limits  *limits.Limits
 }
 
 // SetBridges wires the bridge manager: DELETE closes the tunnel's
 // live bridges (upstream delete: close 1000 "deleted"), an M1 leftover.
 func (s *Service) SetBridges(m *bridge.Manager) { s.bridges = m }
+
+// SetLimits wires the rate limits: binding a new CSR takes from the
+// tunnel's issuance budget and the backlog (M4).
+func (s *Service) SetLimits(l *limits.Limits) { s.limits = l }
 
 // NewService creates a service over store, issuing hostnames under
 // domain (lowercased, as upstream does).
@@ -213,6 +234,21 @@ func (s *Service) BindCertificate(ctx context.Context, id, token, csr string) (t
 	if rec.Certificate != nil &&
 		(rec.Certificate.State.Type == tunnel.CertStateIssuing || rec.Certificate.State.Type == tunnel.CertStateChallenge) {
 		return tunnel.CertificateInfo{}, &InProgressError{}
+	}
+	// A new certificate costs an issuance on the shared CA, so it is
+	// limited (upstream service.rs bind: the limits sit on the
+	// new-certificate path only; a resumed provision above passes).
+	if s.limits != nil {
+		if s.limits.Backlogged(ctx) {
+			return tunnel.CertificateInfo{}, &BacklogError{}
+		}
+		verdict, err := s.limits.Issuance(ctx, id)
+		if err != nil {
+			return tunnel.CertificateInfo{}, err
+		}
+		if !verdict.Allowed {
+			return tunnel.CertificateInfo{}, &IssuanceRateLimitedError{RetryAfterMS: verdict.RetryAfterMS}
+		}
 	}
 	certificateID, err := newCertificateID()
 	if err != nil {

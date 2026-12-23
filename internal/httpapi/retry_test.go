@@ -39,15 +39,15 @@ func loadRetryVectors(t *testing.T) retryVectors {
 	return vectors
 }
 
-// TestRateLimitAndUnavailableShapes checks the 429/503 shapes. The
-// helpers are not yet wired to real limits (M4), but their bodies and
-// Retry-After are the server's half of the retry contract.
+// TestRateLimitAndUnavailableShapes checks the 429/503 shapes: their
+// bodies and Retry-After are the server's half of the retry contract
+// (M4 wired the real limits on top of these shapes).
 func TestRateLimitAndUnavailableShapes(t *testing.T) {
 	rec := httptest.NewRecorder()
 	writeRateLimited(rec, "Too many tunnels created from this address", 1500)
 	if rec.Code != 429 ||
 		rec.Header().Get("Retry-After") != "2" ||
-		rec.Body.String() != `{"_tag":"RateLimitedError","message":"Too many tunnels created from this address"}` {
+		rec.Body.String() != `{"_tag":"RateLimitedError","message":"Too many tunnels created from this address; try again in a minute"}` {
 		t.Fatalf("429 = %d %q %s", rec.Code, rec.Header().Get("Retry-After"), rec.Body.String())
 	}
 

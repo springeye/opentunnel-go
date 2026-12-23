@@ -50,6 +50,7 @@ func (s *Store) Ping(ctx context.Context) error {
 var migrations = []migration{
 	{version: 1, up: migrateV1},
 	{version: 2, up: migrateV2},
+	{version: 3, up: migrateV3},
 }
 
 type migration struct {
