@@ -141,3 +141,66 @@ func (s *Store) SaveTunnel(ctx context.Context, rec *tunnel.StoredTunnel, expect
 	}
 	return expectRevision + 1, nil
 }
+
+// LiveTunnelRecords reads every live (non-deleted) tunnel's record,
+// in id order (the admin console's dashboard).
+func (s *Store) LiveTunnelRecords(ctx context.Context) ([]*tunnel.StoredTunnel, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT record FROM tunnels WHERE deleted = 0 ORDER BY id`)
+	if err != nil {
+		return nil, fmt.Errorf("list tunnels: %w", err)
+	}
+	defer rows.Close()
+	var out []*tunnel.StoredTunnel
+	for rows.Next() {
+		var record string
+		if err := rows.Scan(&record); err != nil {
+			return nil, err
+		}
+		rec, err := tunnel.UnmarshalRecord(record)
+		if err != nil {
+			return nil, fmt.Errorf("decode tunnel record: %w", err)
+		}
+		out = append(out, rec)
+	}
+	return out, rows.Err()
+}
+
+// LiveTunnelIDs lists every live tunnel's ID (the admin console's
+// live monitor counts attached tunnels).
+func (s *Store) LiveTunnelIDs(ctx context.Context) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id FROM tunnels WHERE deleted = 0 ORDER BY id`)
+	if err != nil {
+		return nil, fmt.Errorf("list tunnel ids: %w", err)
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+// EachRecord streams every stored record's JSON text (live and
+// deleted alike) to fn, in id order — the admin console's export,
+// byte-identical to what was stored (upstream admin export).
+func (s *Store) EachRecord(ctx context.Context, fn func(record string) error) error {
+	rows, err := s.db.QueryContext(ctx, `SELECT record FROM tunnels ORDER BY id`)
+	if err != nil {
+		return fmt.Errorf("stream records: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var record string
+		if err := rows.Scan(&record); err != nil {
+			return err
+		}
+		if err := fn(record); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
+}

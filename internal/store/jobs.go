@@ -399,6 +399,78 @@ func (s *Store) JobLastError(ctx context.Context, certificateID string) (string,
 	return lastError.String, nil
 }
 
+// JobStatusCounts counts jobs by status (the admin console's jobs
+// page and live stats).
+func (s *Store) JobStatusCounts(ctx context.Context) (pending, done, failed, abandoned int64, err error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT status, COUNT(*) FROM jobs GROUP BY status`)
+	if err != nil {
+		return 0, 0, 0, 0, fmt.Errorf("job status counts: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var status string
+		var n int64
+		if err := rows.Scan(&status, &n); err != nil {
+			return 0, 0, 0, 0, err
+		}
+		switch status {
+		case "pending":
+			pending = n
+		case "done":
+			done = n
+		case "failed":
+			failed = n
+		case "abandoned":
+			abandoned = n
+		}
+	}
+	return pending, done, failed, abandoned, rows.Err()
+}
+
+// JobRow is one jobs-table row as the admin console's jobs page shows
+// it (M7).
+type JobRow struct {
+	CertificateID string
+	TunnelID      string
+	Kind          JobKind
+	Status        string
+	Attempts      int
+	RunAtMS       int64
+	LeaseOwner    string
+	LeaseUntilMS  int64
+	LastError     string
+	CreatedAtMS   int64
+}
+
+// AllJobs lists the newest jobs first, up to limit (the admin
+// console's jobs page).
+func (s *Store) AllJobs(ctx context.Context, limit int) ([]JobRow, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT certificate_id, tunnel_id, kind, status, attempts,
+			run_at, lease_owner, lease_until, last_error, created_at
+		FROM jobs ORDER BY created_at DESC, certificate_id LIMIT ?`, limit)
+	if err != nil {
+		return nil, fmt.Errorf("list jobs: %w", err)
+	}
+	defer rows.Close()
+	var out []JobRow
+	for rows.Next() {
+		var row JobRow
+		var tunnelID, leaseOwner, lastError sql.NullString
+		var leaseUntil sql.NullInt64
+		if err := rows.Scan(&row.CertificateID, &tunnelID, &row.Kind, &row.Status, &row.Attempts,
+			&row.RunAtMS, &leaseOwner, &leaseUntil, &lastError, &row.CreatedAtMS); err != nil {
+			return nil, err
+		}
+		row.TunnelID = tunnelID.String
+		row.LeaseOwner = leaseOwner.String
+		row.LeaseUntilMS = leaseUntil.Int64
+		row.LastError = lastError.String
+		row.Kind = ParseJobKind(string(row.Kind))
+		out = append(out, row)
+	}
+	return out, rows.Err()
+}
+
 func nullable(value string) any {
 	if value == "" {
 		return nil

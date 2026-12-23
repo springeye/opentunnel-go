@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/springeye/opentunnel-go/internal/metrics"
 	"github.com/springeye/opentunnel-go/internal/store"
 	"github.com/springeye/opentunnel-go/internal/tunnel"
 )
@@ -412,18 +413,22 @@ func (m *Manager) RegisterVisitor(tunnelID, route, sni, peer, alpn string, visit
 	if total >= MaxTunnelConns {
 		holder.mu.Unlock()
 		m.mu.Unlock()
+		metrics.ResetsBacklog.Add(1)
 		return 0, ErrTooManyConnections
 	}
 	if holder.maxConns > 0 && len(holder.channels) >= holder.maxConns {
 		holder.mu.Unlock()
 		m.mu.Unlock()
+		metrics.ResetsBacklog.Add(1)
 		return 0, ErrTooManyConnections
 	}
 	connID := m.nextConn.Add(1)
-	ch := newChannel(holder, connID, visitor)
+	ch := newChannel(holder, connID, visitor, peer)
 	holder.channels[connID] = ch
 	holder.mu.Unlock()
 	m.mu.Unlock()
+
+	metrics.ConnsOpened.Add(1)
 
 	// The open may wait behind queued data; if the bridge cannot take
 	// it, the channel dies with the session.
@@ -435,4 +440,75 @@ func (m *Manager) RegisterVisitor(tunnelID, route, sni, peer, alpn string, visit
 	go ch.writePump()
 	go ch.watchTimeouts()
 	return connID, nil
+}
+
+// SessionView is one bridge session for the admin console's tunnel
+// detail page (M7): the attached session's ID, its claimed routes,
+// its open connection count and when the client was last heard from.
+type SessionView struct {
+	ID         string
+	Routes     []string
+	Conns      int
+	LastSeenMS int64
+	Attached   bool
+}
+
+// ConnView is one carried public connection for the admin console:
+// its ID, the visitor's address and the bytes carried each way.
+type ConnView struct {
+	Conn uint32
+	Peer string
+	In   int64
+	Out  int64
+}
+
+// Inspect reads the tunnel's live sessions and connections (the
+// admin console's detail page). A tunnel with no live bridges yields
+// empty views.
+func (m *Manager) Inspect(tunnelID string) (sessions []SessionView, conns []ConnView, claims int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	ts := m.tunnels[tunnelID]
+	if ts == nil {
+		return nil, nil, 0
+	}
+	claims = len(ts.claims)
+	for s := range ts.sessions {
+		s.mu.Lock()
+		view := SessionView{
+			ID:         s.sessionID,
+			Routes:     append([]string(nil), s.routes...),
+			Conns:      len(s.channels),
+			LastSeenMS: s.seenAt.Load(),
+			Attached:   s.attached,
+		}
+		for connID, ch := range s.channels {
+			_ = connID
+			conns = append(conns, ConnView{
+				Conn: ch.conn,
+				Peer: ch.peer,
+				In:   ch.in.Load(),
+				Out:  ch.out.Load(),
+			})
+		}
+		s.mu.Unlock()
+		sessions = append(sessions, view)
+	}
+	return sessions, conns, claims
+}
+
+// AttachedSessions counts every attached bridge session of this
+// process (the admin console's live "bridges" figure).
+func (m *Manager) AttachedSessions() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	n := 0
+	for _, ts := range m.tunnels {
+		for s := range ts.sessions {
+			if s.isAttached() {
+				n++
+			}
+		}
+	}
+	return n
 }

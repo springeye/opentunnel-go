@@ -174,6 +174,22 @@ func (s *Service) Remove(ctx context.Context, id, token string) error {
 	if _, _, err := s.loadLive(ctx, id, token); err != nil {
 		return err
 	}
+	return s.remove(ctx, id)
+}
+
+// RemoveAdmin soft-deletes a tunnel without a bearer token: the admin
+// console is authenticated by its own session (M7). Same close-the-
+// bridges semantics as Remove.
+func (s *Service) RemoveAdmin(ctx context.Context, id string) error {
+	if _, _, err := s.loadLiveAny(ctx, id); err != nil {
+		return err
+	}
+	return s.remove(ctx, id)
+}
+
+// remove marks the record deleted and closes the tunnel's live
+// bridges (upstream delete).
+func (s *Service) remove(ctx context.Context, id string) error {
 	deleted := iso(time.Now())
 	err := s.mutate(ctx, id, func(rec *tunnel.StoredTunnel) (bool, error) {
 		if rec.IsDeleted() {

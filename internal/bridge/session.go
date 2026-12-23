@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+	"github.com/springeye/opentunnel-go/internal/metrics"
 )
 
 // sessionConn is the upgraded socket, kept as an interface so tests
@@ -50,9 +51,9 @@ type session struct {
 	send chan outMessage
 	// quit ends the writer; send is never closed, so concurrent
 	// senders never panic (they lose their message instead).
-	quit   chan struct{}
+	quit     chan struct{}
 	quitOnce sync.Once
-	closed atomic.Bool
+	closed   atomic.Bool
 
 	// seenAt is the last time the client said anything (upstream
 	// bridge.seen_at, touched on text and binary messages).
@@ -538,6 +539,7 @@ func (s *session) resetStalled() {
 // resetChannel resets one connection whose visitor does not keep up
 // (upstream bridge.rs reset).
 func (s *session) resetChannel(ch *channel) {
+	metrics.ResetsVisitorStall.Add(1)
 	ch.abort()
 	s.removeChannel(ch.conn, ch)
 	s.enqueueMessage(resetMessage{Type: "reset", Conn: ch.conn, Code: CodeClientIOError}.json())
@@ -574,6 +576,9 @@ func (s *session) removeChannel(conn uint32, ch *channel) {
 	s.mu.Lock()
 	if s.channels[conn] == ch {
 		delete(s.channels, conn)
+		s.mu.Unlock()
+		metrics.ConnsClosed.Add(1)
+		return
 	}
 	s.mu.Unlock()
 }
@@ -588,6 +593,9 @@ func (s *session) finishChannels() {
 	}
 	s.channels = make(map[uint32]*channel)
 	s.mu.Unlock()
+	if len(channels) > 0 {
+		metrics.ConnsClosed.Add(int64(len(channels)))
+	}
 	for _, ch := range channels {
 		ch.abort()
 	}

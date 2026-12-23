@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/springeye/opentunnel-go/internal/metrics"
 	"github.com/springeye/opentunnel-go/internal/store"
 )
 
@@ -45,8 +46,8 @@ const (
 // Rate is `count` per `periodMS` on average, `burst` at once (upstream
 // limits::Rate). nil (no limit) when count is 0.
 type Rate struct {
-	IntervalMS   int64
-	ToleranceMS  int64
+	IntervalMS  int64
+	ToleranceMS int64
 }
 
 // NewRate returns nil when count is 0 (the limit is disabled).
@@ -197,27 +198,35 @@ func (l *Limits) take(ctx context.Context, rate *Rate, key string) (Verdict, err
 	if rate == nil {
 		return Verdict{Allowed: true}, nil
 	}
-	return l.store.TakeRate(ctx, key, time.Now().UnixMilli(), rate.IntervalMS, rate.ToleranceMS)
+	verdict, err := l.store.TakeRate(ctx, key, time.Now().UnixMilli(), rate.IntervalMS, rate.ToleranceMS)
+	if err == nil && !verdict.Allowed {
+		metrics.RateLimitedEvents.Add(1)
+	}
+	return verdict, err
 }
 
-// Backlogged reports whether new issuance may add to the queue. The
-// upstream server counts its pending issuance jobs (rows in its jobs
-// table); the local CA signs synchronously, so the equivalent queue is
-// the tunnels sitting in the `issuing` state (the tunnels table's
-// issuing column — first binds awaiting their certificate, renewals
-// set Renewal but stay ready). Issuance goes ahead when the count
+// Backlogged reports whether new issuance may add to the queue. Like
+// upstream, the queue is the pending rows of the jobs table (M7: the
+// count moved from the tunnels.issuing column to the jobs table, so
+// the limit matches upstream's ISSUER=acme behavior; under
+// ISSUER=local there are no jobs and the limit never trips, since
+// the local CA signs synchronously). Issuance goes ahead when the count
 // cannot be read, whatever needs the database then fails on its own
 // (upstream semantics). 0 disables the limit.
 func (l *Limits) Backlogged(ctx context.Context) bool {
 	if l.backlogLimit == 0 {
 		return false
 	}
-	pending, err := l.store.CountIssuingTunnels(ctx)
+	pending, err := l.store.PendingJobCount(ctx)
 	if err != nil {
 		return false
 	}
 	return pending > l.backlogLimit
 }
+
+// BacklogLimit is the configured ISSUANCE_BACKLOG_LIMIT (0 disables),
+// for the admin console's jobs page.
+func (l *Limits) BacklogLimit() int64 { return l.backlogLimit }
 
 // Start runs the expired-row pruner until ctx ends.
 func (l *Limits) Start(ctx context.Context) {

@@ -19,6 +19,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/springeye/opentunnel-go/internal/metrics"
 )
 
 // activity is when a carried connection last moved, shared by its two
@@ -55,9 +57,9 @@ type channel struct {
 	// inbound is data from the client waiting for the visitor,
 	// bounded in bytes by the budgets held before each push (upstream
 	// keeps an unbounded message channel bounded in bytes by permits).
-	mu      sync.Mutex
-	inbound [][]byte
-	done    chan struct{}
+	mu       sync.Mutex
+	inbound  [][]byte
+	done     chan struct{}
 	doneOnce sync.Once
 
 	// outstanding is client data queued but not yet taken by the
@@ -75,17 +77,26 @@ type channel struct {
 	// activity drives the idle and half-close timeouts.
 	activity *activity
 
+	// peer is the visitor's TCP address, for the admin console's
+	// per-connection view (M7).
+	peer string
+	// in/out count this connection's carried bytes, visitor→bridge
+	// and bridge→visitor (the admin console's detail view).
+	in  atomic.Int64
+	out atomic.Int64
+
 	// taken counts bytes the write pump split into progress chunks
 	// for, refreshing drainedAt while a slow reader keeps reading
 	// (upstream write_watched's PROGRESS accounting).
 	notify chan struct{} // capacity 1
 }
 
-func newChannel(sess *session, conn uint32, visitor io.ReadWriteCloser) *channel {
+func newChannel(sess *session, conn uint32, visitor io.ReadWriteCloser, peer string) *channel {
 	ch := &channel{
 		sess:     sess,
 		conn:     conn,
 		visitor:  visitor,
+		peer:     peer,
 		done:     make(chan struct{}),
 		activity: newActivity(),
 		notify:   make(chan struct{}, 1),
@@ -188,6 +199,8 @@ func (ch *channel) writeChunks(payload []byte, held *heldBytes) error {
 		if _, err := ch.visitor.Write(payload[:size]); err != nil {
 			return err
 		}
+		ch.out.Add(int64(size))
+		metrics.BytesOut.Add(int64(size))
 		payload = payload[size:]
 		ch.activity.touch()
 		ch.drainedAt.Store(time.Now().UnixMilli())
@@ -260,8 +273,11 @@ func (ch *channel) readPump() {
 	for {
 		n, err := ch.visitor.Read(buf)
 		if n > 0 {
+			ch.in.Add(int64(n))
+			metrics.BytesIn.Add(int64(n))
 			ch.activity.touch()
 			if !ch.sendFrames(buf[:n]) {
+				metrics.ResetsClientIO.Add(1)
 				ch.teardown(CodeClientIOError)
 				return
 			}
@@ -272,6 +288,7 @@ func (ch *channel) readPump() {
 			return
 		}
 		if err != nil {
+			metrics.ResetsClientIO.Add(1)
 			ch.teardown(CodeClientIOError)
 			return
 		}
@@ -345,6 +362,7 @@ func (ch *channel) writePump() {
 		held.local = len(payload)
 		held.shared = len(payload)
 		if err := ch.writeChunks(payload, held); err != nil {
+			metrics.ResetsClientIO.Add(1)
 			held.giveAll()
 			ch.teardown(CodeClientIOError)
 			ch.releaseRemaining()
@@ -396,6 +414,7 @@ func (ch *channel) watchTimeouts() {
 		if now >= deadline {
 			slog.Debug("idle tunnel connection closed",
 				"tunnel", ch.sess.tunnelID, "conn", ch.conn)
+			metrics.ResetsIdle.Add(1)
 			ch.teardown(CodeClientIOError)
 			return
 		}
