@@ -58,11 +58,11 @@ Environment variables (flag equivalents exist, flags win):
 | Milestone | Scope                                    | Status |
 |-----------|------------------------------------------|--------|
 | M0        | Skeleton: config, logging, store, /health, Docker, CI | done |
-| M1        | Domain schema, tunnel CRUD, core protocol | todo |
-| M2        | Blind TLS relay (SNI routing)             | todo |
-| M3        | HTTP_MODE=redirect, ACME/issuer options   | todo |
-| M4        | Jobs/cert lifecycle                       | todo |
-| M5        | Full README, polish, release              | todo |
+| M1        | HTTP API (tunnel CRUD, certificate binding, error contract) + upstream vectors (names, api-retry) | done |
+| M2        | Bridge WebSocket (attach/ping/open/end/reset, frame limits) + control/frames vectors | todo |
+| M3        | SNI relay on :8443 + local CA issuer (certificate signing to ready) + HTTP_MODE=redirect | todo |
+| M4        | Rate limits, backpressure budgets, idle/half-close timeouts | todo |
+| M5        | End-to-end smoke with official CLI in container + full English README | todo |
 
 ## Commits
 
