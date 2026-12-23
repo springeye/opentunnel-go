@@ -168,9 +168,9 @@ func (c *challtestsrv) DeleteTXT(record TxtRecord) bool {
 }
 
 type cfResponse[A any] struct {
-	Success bool         `json:"success"`
-	Result  *A           `json:"result"`
-	Errors  []cfError    `json:"errors"`
+	Success    bool      `json:"success"`
+	Result     *A        `json:"result"`
+	Errors     []cfError `json:"errors"`
 	ResultInfo struct {
 		TotalPages int `json:"total_pages"`
 	} `json:"result_info"`
@@ -377,10 +377,12 @@ func (c *cloudflare) deleteID(id string) error {
 // Credentials carries every DNS provider's credentials; config fills
 // it from the environment.
 type Credentials struct {
-	CloudflareZoneID   string
-	CloudflareAPIToken string
-	DNSPodID           string
-	DNSPodKey          string
+	CloudflareZoneID      string
+	CloudflareAPIToken    string
+	DNSPodID              string
+	DNSPodKey             string
+	AliyunAccessKeyID     string
+	AliyunAccessKeySecret string
 }
 
 // NewProvider builds the provider DNS_PROVIDER names.
@@ -396,6 +398,11 @@ func NewProvider(provider, hook, challtestsrvURL string, creds Credentials) (Pro
 			return nil, errors.New("DNSPOD_ID and DNSPOD_KEY are required with DNS_PROVIDER=dnspod")
 		}
 		return NewDNSPod(dnspodAPI, creds.DNSPodID, creds.DNSPodKey), nil
+	case "aliyun":
+		if creds.AliyunAccessKeyID == "" || creds.AliyunAccessKeySecret == "" {
+			return nil, errors.New("ALIYUN_ACCESS_KEY_ID and ALIYUN_ACCESS_KEY_SECRET are required with DNS_PROVIDER=aliyun")
+		}
+		return NewAliyun(aliyunDNSAPI, creds.AliyunAccessKeyID, creds.AliyunAccessKeySecret), nil
 	case "exec":
 		if hook == "" {
 			return nil, errors.New("DNS_HOOK is required with DNS_PROVIDER=exec")
@@ -410,6 +417,6 @@ func NewProvider(provider, hook, challtestsrvURL string, creds Credentials) (Pro
 		}
 		return NewChallTestSrv(challtestsrvURL), nil
 	default:
-		return nil, fmt.Errorf("invalid DNS_PROVIDER %q: must be cloudflare, dnspod, exec or challtestsrv", provider)
+		return nil, fmt.Errorf("invalid DNS_PROVIDER %q: must be cloudflare, dnspod, aliyun, exec or challtestsrv", provider)
 	}
 }

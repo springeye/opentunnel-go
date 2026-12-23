@@ -128,6 +128,9 @@ func TestNewProviderValidation(t *testing.T) {
 	if _, err := NewProvider("dnspod", "", "", Credentials{}); err == nil {
 		t.Fatal("dnspod without credentials should fail")
 	}
+	if _, err := NewProvider("aliyun", "", "", Credentials{}); err == nil {
+		t.Fatal("aliyun without credentials should fail")
+	}
 	if _, err := NewProvider("exec", "", "", Credentials{}); err == nil {
 		t.Fatal("exec without a hook should fail")
 	}

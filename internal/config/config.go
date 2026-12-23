@@ -104,6 +104,8 @@ type Config struct {
 	CloudflareAPIToken          string
 	DNSPodID                    string
 	DNSPodKey                   string
+	AliyunAccessKeyID           string
+	AliyunAccessKeySecret       string
 	IssuanceConcurrency         int
 	IssuanceRetryDelayMS        int
 }
@@ -162,6 +164,8 @@ func Load(args []string) (*Config, error) {
 		CloudflareAPIToken:          envOr("CLOUDFLARE_API_TOKEN", ""),
 		DNSPodID:                    envOr("DNSPOD_ID", ""),
 		DNSPodKey:                   envOr("DNSPOD_KEY", ""),
+		AliyunAccessKeyID:           envOr("ALIYUN_ACCESS_KEY_ID", ""),
+		AliyunAccessKeySecret:       envOr("ALIYUN_ACCESS_KEY_SECRET", ""),
 		IssuanceConcurrency:         4,
 		IssuanceRetryDelayMS:        15_000,
 	}
@@ -247,6 +251,8 @@ func Load(args []string) (*Config, error) {
 	fs.StringVar(&cfg.CloudflareAPIToken, "cloudflare-api-token", cfg.CloudflareAPIToken, "Cloudflare API token (CLOUDFLARE_API_TOKEN)")
 	fs.StringVar(&cfg.DNSPodID, "dnspod-id", cfg.DNSPodID, "DNSPod token ID (DNSPOD_ID)")
 	fs.StringVar(&cfg.DNSPodKey, "dnspod-key", cfg.DNSPodKey, "DNSPod token key (DNSPOD_KEY)")
+	fs.StringVar(&cfg.AliyunAccessKeyID, "aliyun-access-key-id", cfg.AliyunAccessKeyID, "Aliyun AccessKey ID (ALIYUN_ACCESS_KEY_ID)")
+	fs.StringVar(&cfg.AliyunAccessKeySecret, "aliyun-access-key-secret", cfg.AliyunAccessKeySecret, "Aliyun AccessKey secret (ALIYUN_ACCESS_KEY_SECRET)")
 	fs.IntVar(&cfg.IssuanceConcurrency, "issuance-concurrency", cfg.IssuanceConcurrency, "ACME orders at once; one slot is kept for renewals (ISSUANCE_CONCURRENCY)")
 	fs.IntVar(&cfg.IssuanceRetryDelayMS, "issuance-retry-delay-ms", cfg.IssuanceRetryDelayMS, "delay before the second issuance attempt in ms (ISSUANCE_RETRY_DELAY_MS)")
 
@@ -300,9 +306,9 @@ func (c *Config) Validate() error {
 			return fmt.Errorf("ACME_EAB_KID and ACME_EAB_HMAC_KEY must be given together")
 		}
 		switch c.DNSProvider {
-		case "cloudflare", "dnspod", "exec", "challtestsrv":
+		case "cloudflare", "dnspod", "aliyun", "exec", "challtestsrv":
 		default:
-			return fmt.Errorf("invalid DNS_PROVIDER %q: must be cloudflare, dnspod, exec or challtestsrv", c.DNSProvider)
+			return fmt.Errorf("invalid DNS_PROVIDER %q: must be cloudflare, dnspod, aliyun, exec or challtestsrv", c.DNSProvider)
 		}
 	default:
 		return fmt.Errorf("invalid ISSUER %q: must be local or acme", c.Issuer)

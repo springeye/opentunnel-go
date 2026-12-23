@@ -47,14 +47,14 @@ func TestDNSPodCreateTXT(t *testing.T) {
 			if form.Get("sub_domain") != "_acme-challenge.tunnel" {
 				t.Errorf("sub_domain = %q, want _acme-challenge.tunnel", form.Get("sub_domain"))
 			}
-			fmt.Fprint(w, `{` + okStatus + `,"records":[{"id":"ns1","name":"@","type":"NS","value":"a.ns.example.com"}]}`)
+			fmt.Fprint(w, `{`+okStatus+`,"records":[{"id":"ns1","name":"@","type":"NS","value":"a.ns.example.com"}]}`)
 		case "Record.Create":
 			if form.Get("domain") != "example.com" || form.Get("sub_domain") != "_acme-challenge.tunnel" ||
 				form.Get("record_type") != "TXT" || form.Get("record_line_id") != "0" ||
 				form.Get("value") != "the value" || form.Get("ttl") != "60" {
 				t.Errorf("create form = %v", form)
 			}
-			fmt.Fprint(w, `{` + okStatus + `,"record":{"id":"42","name":"_acme-challenge","status":"enable"}}`)
+			fmt.Fprint(w, `{`+okStatus+`,"record":{"id":"42","name":"_acme-challenge","status":"enable"}}`)
 		default:
 			t.Errorf("unexpected action %s", action)
 		}
@@ -76,7 +76,7 @@ func TestDNSPodCreateTXTIdempotent(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch strings.TrimPrefix(r.URL.Path, "/") {
 		case "Record.List":
-			fmt.Fprint(w, `{` + okStatus + `,"records":[{"id":"77","name":"_acme-challenge","type":"TXT","value":"the value"}]}`)
+			fmt.Fprint(w, `{`+okStatus+`,"records":[{"id":"77","name":"_acme-challenge","type":"TXT","value":"the value"}]}`)
 		default:
 			t.Errorf("unexpected action %s", r.URL.Path)
 		}
@@ -100,10 +100,10 @@ func TestDNSPodCreateTXTExistsCode(t *testing.T) {
 		switch strings.TrimPrefix(r.URL.Path, "/") {
 		case "Record.List":
 			if !created {
-				fmt.Fprint(w, `{` + okStatus + `,"records":[]}`)
+				fmt.Fprint(w, `{`+okStatus+`,"records":[]}`)
 				return
 			}
-			fmt.Fprint(w, `{` + okStatus + `,"records":[{"id":"88","name":"_acme-challenge","type":"TXT","value":"the value"}]}`)
+			fmt.Fprint(w, `{`+okStatus+`,"records":[{"id":"88","name":"_acme-challenge","type":"TXT","value":"the value"}]}`)
 		case "Record.Create":
 			created = true
 			fmt.Fprint(w, `{"status":{"code":"104","message":"记录已存在无需添加"}}`)
@@ -135,16 +135,16 @@ func TestDNSPodDeleteTXT(t *testing.T) {
 				return
 			}
 			if existing == "" {
-				fmt.Fprint(w, `{` + okStatus + `,"records":[]}`)
+				fmt.Fprint(w, `{`+okStatus+`,"records":[]}`)
 				return
 			}
-			fmt.Fprint(w, `{` + okStatus + `,"records":[{"id":"99","name":"_acme-challenge","type":"TXT","value":"the value"}]}`)
+			fmt.Fprint(w, `{`+okStatus+`,"records":[{"id":"99","name":"_acme-challenge","type":"TXT","value":"the value"}]}`)
 		case "Record.Remove":
 			if parseForm(t, r).Get("record_id") != "99" {
 				t.Errorf("record_id = %q, want 99", parseForm(t, r).Get("record_id"))
 			}
 			existing = ""
-			fmt.Fprint(w, `{` + okStatus + `}`)
+			fmt.Fprint(w, `{`+okStatus+`}`)
 		default:
 			t.Errorf("unexpected action %s", r.URL.Path)
 		}
