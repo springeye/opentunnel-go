@@ -1,6 +1,9 @@
 package dns
 
 import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -62,6 +65,60 @@ func contains(haystack, needle string) bool {
 		}
 		return false
 	})()
+}
+
+// findTXT must page through the Cloudflare listing (the API returns 20
+// records per page by default) and unquote TXT content when matching.
+func TestCloudflareFindTXTFollowsPages(t *testing.T) {
+	var requested []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("per_page") != "100" {
+			t.Errorf("per_page = %q, want 100", r.URL.Query().Get("per_page"))
+		}
+		requested = append(requested, r.URL.Query().Get("page"))
+		switch r.URL.Query().Get("page") {
+		case "1":
+			fmt.Fprint(w, `{"success":true,"result":[{"id":"a","name":"_acme-challenge.x.example.com","content":"another value"}],"result_info":{"page":1,"total_pages":2}}`)
+		case "2":
+			// Cloudflare may quote TXT content.
+			fmt.Fprint(w, `{"success":true,"result":[{"id":"b","name":"_acme-challenge.x.example.com","content":"\"the value\""}],"result_info":{"page":2,"total_pages":2}}`)
+		default:
+			t.Errorf("unexpected page request %q", r.URL.Query().Get("page"))
+		}
+	}))
+	defer server.Close()
+	provider := NewCloudflare(server.URL, "zone", "token").(*cloudflare)
+	id, err := provider.findTXT("_acme-challenge.x.example.com", "the value")
+	if err != nil {
+		t.Fatalf("findTXT: %v", err)
+	}
+	if id != "b" {
+		t.Fatalf("findTXT = %q, want b from the second page", id)
+	}
+	if len(requested) != 2 {
+		t.Fatalf("requested pages = %v, want [1 2]", requested)
+	}
+}
+
+// A record absent from a single page must not loop forever.
+func TestCloudflareFindTXTMissingStopsAfterOnePage(t *testing.T) {
+	requests := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		fmt.Fprint(w, `{"success":true,"result":[{"id":"a","name":"_acme-challenge.x.example.com","content":"another value"}],"result_info":{"page":1,"total_pages":1}}`)
+	}))
+	defer server.Close()
+	provider := NewCloudflare(server.URL, "zone", "token").(*cloudflare)
+	id, err := provider.findTXT("_acme-challenge.x.example.com", "the value")
+	if err != nil {
+		t.Fatalf("findTXT: %v", err)
+	}
+	if id != "" {
+		t.Fatalf("findTXT = %q, want empty", id)
+	}
+	if requests != 1 {
+		t.Fatalf("requests = %d, want 1", requests)
+	}
 }
 
 func TestNewProviderValidation(t *testing.T) {

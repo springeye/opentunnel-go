@@ -264,39 +264,53 @@ func (c *cloudflare) CreateTXT(name, value string) (TxtRecord, error) {
 }
 
 // findTXT is the ID of the Cloudflare TXT record name with value, if
-// there is one (upstream find_txt).
+// there is one (upstream find_txt). The Cloudflare API pages its
+// responses (20 records per page by default), so the listing requests
+// 100 per page and follows result_info.total_pages.
 func (c *cloudflare) findTXT(name, value string) (string, error) {
-	target, err := url.Parse(fmt.Sprintf("%s/zones/%s/dns_records?type=TXT&name=%s", c.api, c.zoneID, url.QueryEscape(name)))
-	if err != nil {
-		return "", err
+	for page := 1; ; page++ {
+		target, err := url.Parse(fmt.Sprintf("%s/zones/%s/dns_records?type=TXT&name=%s&per_page=100&page=%d", c.api, c.zoneID, url.QueryEscape(name), page))
+		if err != nil {
+			return "", err
+		}
+		req, err := http.NewRequest("GET", target.String(), nil)
+		if err != nil {
+			return "", err
+		}
+		req.Header.Set("Authorization", "Bearer "+c.token)
+		response, err := c.client.Do(req)
+		if err != nil {
+			return "", err
+		}
+		id, more, err := readTXTPage(response, value, page)
+		if err != nil || !more {
+			return id, err
+		}
 	}
-	req, err := http.NewRequest("GET", target.String(), nil)
-	if err != nil {
-		return "", err
-	}
-	req.Header.Set("Authorization", "Bearer "+c.token)
-	response, err := c.client.Do(req)
-	if err != nil {
-		return "", err
-	}
+}
+
+// readTXTPage decodes one page of a TXT listing (page is the 1-based
+// page just fetched). more reports whether further pages may hold the
+// record (per result_info.total_pages).
+func readTXTPage(response *http.Response, value string, page int) (id string, more bool, err error) {
 	defer response.Body.Close()
 	if response.StatusCode >= 300 {
-		return "", fmt.Errorf("listing DNS records failed: HTTP %d", response.StatusCode)
+		return "", false, fmt.Errorf("listing DNS records failed: HTTP %d", response.StatusCode)
 	}
 	var parsed cfResponse[[]cfListed]
 	if err := json.NewDecoder(response.Body).Decode(&parsed); err != nil {
-		return "", err
+		return "", false, err
 	}
 	if parsed.Result == nil {
-		return "", nil
+		return "", false, nil
 	}
 	// Cloudflare may show TXT content quoted.
 	for _, record := range *parsed.Result {
 		if strings.Trim(record.Content, `"`) == value {
-			return record.ID, nil
+			return record.ID, false, nil
 		}
 	}
-	return "", nil
+	return "", parsed.ResultInfo.TotalPages > page, nil
 }
 
 func (c *cloudflare) DeleteTXT(record TxtRecord) bool {
