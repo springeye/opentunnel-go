@@ -1,0 +1,13 @@
+{
+  "pebble": {
+    "listenAddress": "0.0.0.0:14000",
+    "certificate": "/certs/pebble-tls-cert.pem",
+    "privateKey": "/certs/pebble-tls-key.pem",
+    "httpPort": 80,
+    "tlsPort": 443,
+    "externalAccountBindingRequired": true,
+    "externalAccountMACKeys": {
+      "kid-1": "zWNDZM6eQGHWpSRTPal5eIUYFTu7EajVIoguysqZ9wG44nMEtx3MUAsUDkMTQ12W"
+    }
+  }
+}

@@ -229,7 +229,7 @@ func (s *Service) BindCertificate(ctx context.Context, id, token, csr string) (t
 		// A resumed provision: the same CSR answers with its current
 		// certificate. One still stuck in `issuing` (e.g. after a
 		// restart) gets its issuance resumed.
-		if s.issuer != nil && rec.Certificate.State.Type == tunnel.CertStateIssuing {
+		if (s.issuer != nil || s.jobQueue != nil) && rec.Certificate.State.Type == tunnel.CertStateIssuing {
 			s.issueFor(ctx, id)
 		}
 		return *rec.Certificate, nil
@@ -270,7 +270,7 @@ func (s *Service) BindCertificate(ctx context.Context, id, token, csr string) (t
 	// M3: the local CA turns `issuing` into `ready` right after the
 	// bind (upstream enqueues an issuance job; the local path orders
 	// in-process, see issue.go for the deviation).
-	if s.issuer != nil {
+	if s.issuer != nil || s.jobQueue != nil {
 		s.issueFor(ctx, id)
 	}
 	return info, nil

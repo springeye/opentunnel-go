@@ -165,6 +165,15 @@ func (s *Service) ScheduleRenewal(ctx context.Context, tunnelID string) error {
 	return s.store.SetAlarm(ctx, tunnelID, due.UnixMilli())
 }
 
+// SetLastConnectedForTest records a connection time (tests drive the
+// renewal alarm, which renews only active tunnels).
+func (s *Service) SetLastConnectedForTest(ctx context.Context, id string, at time.Time) error {
+	return s.mutate(ctx, id, func(r *tunnel.StoredTunnel) (bool, error) {
+		r.LastConnectedAt = iso(at)
+		return true, nil
+	})
+}
+
 // StartRenewalFor begins renewing with the stored CSR from outside
 // the service (the job runner's reconcile), unless one already runs
 // (upstream start_renewal). Returns whether a renewal was started.

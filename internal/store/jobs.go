@@ -372,6 +372,33 @@ func (s *Store) LeasedJobIdentifiers(ctx context.Context, nowMS int64) ([][]stri
 	return result, rows.Err()
 }
 
+// JobAttempts reads how many failed attempts a job has recorded (a
+// test-facing read).
+func (s *Store) JobAttempts(ctx context.Context, certificateID string) (int, error) {
+	var attempts sql.NullInt64
+	err := s.db.QueryRowContext(ctx, `SELECT attempts FROM jobs WHERE certificate_id = ?`, certificateID).Scan(&attempts)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, fmt.Errorf("job attempts %s: %w", certificateID, err)
+	}
+	return int(attempts.Int64), nil
+}
+
+// JobLastError reads a job's last error text (a test-facing read).
+func (s *Store) JobLastError(ctx context.Context, certificateID string) (string, error) {
+	var lastError sql.NullString
+	err := s.db.QueryRowContext(ctx, `SELECT last_error FROM jobs WHERE certificate_id = ?`, certificateID).Scan(&lastError)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("job last error %s: %w", certificateID, err)
+	}
+	return lastError.String, nil
+}
+
 func nullable(value string) any {
 	if value == "" {
 		return nil

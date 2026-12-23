@@ -34,6 +34,14 @@ services:
       # HTTPS_PROXY: http://host.docker.internal:8888
       # HTTP_PROXY: http://host.docker.internal:8888
       CGO_ENABLED: "0"
+      # Docker Desktop injects host proxy variables; they would send
+      # the ACME tests' traffic to the host proxy, which cannot reach
+      # the pebble services (the client service below clears them for
+      # the same reason).
+      HTTP_PROXY: ""
+      HTTPS_PROXY: ""
+      http_proxy: ""
+      https_proxy: ""
 
   client:
     profiles: [e2e]
@@ -74,6 +82,30 @@ services:
     entrypoint: ["sleep", "infinity"]
     volumes:
       - ./data/local-ca.pem:/ca.pem:ro
+
+  pebble:
+    profiles: [acme-test]
+    image: ghcr.io/letsencrypt/pebble:latest
+    # The image is distroless: it has no certs or config, so the
+    # endpoint certificate and the EAB config are provided here (see
+    # testdata/ and pebble-config-eab.json). DNS-01 answers come from
+    # challtestsrv's :8053.
+    command: ["-config", "/test/config/pebble-config-eab.json", "-dnsserver", "challtestsrv:8053"]
+    volumes:
+      - ./pebble-config-eab.json:/test/config/pebble-config-eab.json:ro
+      - ./testdata/pebble-tls-cert.pem:/certs/pebble-tls-cert.pem:ro
+      - ./testdata/pebble-tls-key.pem:/certs/pebble-tls-key.pem:ro
+    ports:
+      - "14000:14000"
+
+  challtestsrv:
+    profiles: [acme-test]
+    image: ghcr.io/letsencrypt/pebble-challtestsrv:latest
+    entrypoint: ["/app"]
+    # Only DNS-01: the other challenge servers are disabled.
+    command: ["-dnsserver", ":8053", "-management", ":8055", "-http01", "", "-https01", "", "-tlsalpn01", "", "-doh", ""]
+    ports:
+      - "8055:8055"
 
   debug:
     profiles: [debug]

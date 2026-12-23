@@ -747,13 +747,12 @@ func do(ctx context.Context, client *http.Client, req *http.Request, timeout tim
 }
 
 func (s *session) sign(requestURL, nonce string, payload any) (string, error) {
-	protected := map[string]string{"alg": "ES256", "nonce": nonce, "url": requestURL}
+	protected := map[string]any{"alg": "ES256", "nonce": nonce, "url": requestURL}
 	if s.kid != "" {
 		protected["kid"] = s.kid
 	} else {
-		for k, v := range s.client.key.jwk {
-			protected[k] = v
-		}
+		// An embedded JWK: the account key's public JWK object.
+		protected["jwk"] = s.client.key.jwk
 	}
 	protectedB64 := mustB64JSON(protected)
 	payloadB64 := ""
