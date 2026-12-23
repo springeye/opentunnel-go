@@ -53,6 +53,11 @@ type Runner struct {
 	requeued bool
 	// wake nudges the loop: a job was queued or finished.
 	wake chan struct{}
+	// loopDone / reconcileDone close when the loop and the reconcile
+	// have exited (for WaitIdle); wg tracks the attempts in flight.
+	loopDone      chan struct{}
+	reconcileDone chan struct{}
+	wg            sync.WaitGroup
 }
 
 // LeaseOwner is this process's lease name (upstream lease_owner: the
@@ -74,15 +79,17 @@ func NewRunner(st *store.Store, svc *service.Service, issuer Issuer, concurrency
 		concurrency = 1
 	}
 	r := &Runner{
-		store:        st,
-		service:      svc,
-		issuer:       issuer,
-		concurrency:  concurrency,
-		retryDelayMS: retryDelayMS,
-		domain:       strings.ToLower(domain),
-		owner:        LeaseOwner(),
-		running:      map[string]store.JobKind{},
-		wake:         make(chan struct{}, 1),
+		store:         st,
+		service:       svc,
+		issuer:        issuer,
+		concurrency:   concurrency,
+		retryDelayMS:  retryDelayMS,
+		domain:        strings.ToLower(domain),
+		owner:         LeaseOwner(),
+		running:       map[string]store.JobKind{},
+		wake:          make(chan struct{}, 1),
+		loopDone:      make(chan struct{}),
+		reconcileDone: make(chan struct{}),
 	}
 	svc.SetJobQueue(r.queue)
 	return r
@@ -122,11 +129,10 @@ func (r *Runner) Nudge() {
 // Run executes due jobs until ctx ends, at most concurrency at a
 // time, and reconciles orphaned issuance (upstream run + run_reconcile).
 func (r *Runner) Run(ctx context.Context) {
+	defer close(r.loopDone)
 	go r.runReconcile(ctx)
-	var wg sync.WaitGroup
-	defer wg.Wait()
 	for {
-		next, err := r.startDue(ctx, &wg)
+		next, err := r.startDue(ctx)
 		if err != nil {
 			slog.Error("failed to start certificate jobs", "err", err)
 		}
@@ -141,7 +147,7 @@ func (r *Runner) Run(ctx context.Context) {
 		}
 		select {
 		case <-ctx.Done():
-			r.release(ctx)
+			r.release()
 			return
 		case <-r.wake:
 		case <-time.After(wait):
@@ -149,9 +155,32 @@ func (r *Runner) Run(ctx context.Context) {
 	}
 }
 
+// WaitIdle waits until the runner has stopped completely: the loop
+// exited (releasing its leases), the reconcile exited, and no attempt
+// is in flight. Call it after cancelling the Run context and before
+// closing the store, so no goroutine touches the database afterwards
+// (tests use this to shut down without "database is closed" noise).
+func (r *Runner) WaitIdle() {
+	<-r.loopDone
+	<-r.reconcileDone
+	r.wg.Wait()
+	for {
+		r.mu.Lock()
+		n := len(r.running)
+		r.mu.Unlock()
+		if n == 0 {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 // startDue claims and starts due jobs while there is room. Returns
 // when the next job not yet due may be taken (0: just poll).
-func (r *Runner) startDue(ctx context.Context, wg *sync.WaitGroup) (int64, error) {
+func (r *Runner) startDue(ctx context.Context) (int64, error) {
+	if ctx.Err() != nil {
+		return 0, nil // shutting down; the loop exits next
+	}
 	r.mu.Lock()
 	running := len(r.running)
 	stopped := r.stopped
@@ -215,9 +244,9 @@ func (r *Runner) startDue(ctx context.Context, wg *sync.WaitGroup) (int64, error
 			r.done(entry.CertificateID) // another process took it
 			continue
 		}
-		wg.Add(1)
+		r.wg.Add(1)
 		go func(job *store.Job) {
-			defer wg.Done()
+			defer r.wg.Done()
 			if err := r.execute(ctx, job); err != nil {
 				slog.Error("certificate job failed to record its result",
 					"certificate", job.CertificateID, "err", err)
@@ -272,9 +301,13 @@ func (r *Runner) execute(ctx context.Context, job *store.Job) error {
 	}
 	issued, issueErr := r.issuer.Issue(ctx, job.Identifiers, job.CSR, onChallenge)
 
+	// Recording the outcome happens even when the context was
+	// cancelled (an attempt cut off by shutdown still leaves a
+	// consistent job row), so it uses a detached context.
+	record := context.WithoutCancel(ctx)
 	// A server that lost its lease (it could not extend it in time)
 	// leaves the results to the one that took the job over.
-	if ok, err := r.store.ExtendLease(ctx, job.CertificateID, r.owner, nowMS()); err != nil || !ok {
+	if ok, err := r.store.ExtendLease(record, job.CertificateID, r.owner, nowMS()); err != nil || !ok {
 		slog.Warn("lost the lease on a certificate job; not recording its result",
 			"certificate", job.CertificateID, "err", err)
 		return nil
@@ -287,7 +320,7 @@ func (r *Runner) execute(ctx context.Context, job *store.Job) error {
 			slog.Info("certificate issuance stopped for shutdown", "certificate", job.CertificateID)
 			return nil
 		}
-		return r.failed(ctx, job, issueErr, now)
+		return r.failed(record, job, issueErr, now)
 	}
 	switch {
 	case job.Kind == store.JobServer:
@@ -297,12 +330,12 @@ func (r *Runner) execute(ctx context.Context, job *store.Job) error {
 			}
 		}
 	case job.TunnelID != "":
-		swapped, err := r.service.CommitIssued(ctx, job.TunnelID, job.CertificateID, issued, job.Kind == store.JobRenew)
+		swapped, err := r.service.CommitIssued(record, job.TunnelID, job.CertificateID, issued, job.Kind == store.JobRenew)
 		if err != nil {
 			return err
 		}
 		if swapped {
-			if err := r.service.ScheduleRenewal(ctx, job.TunnelID); err != nil {
+			if err := r.service.ScheduleRenewal(record, job.TunnelID); err != nil {
 				slog.Error("setting the renewal alarm failed", "tunnel", job.TunnelID, "err", err)
 			}
 		} else {
@@ -310,7 +343,7 @@ func (r *Runner) execute(ctx context.Context, job *store.Job) error {
 				"tunnel", job.TunnelID, "certificate", job.CertificateID)
 		}
 	}
-	_, err := r.store.FinishJob(ctx, job.CertificateID, r.owner, "done", "", now)
+	_, err := r.store.FinishJob(record, job.CertificateID, r.owner, "done", "", now)
 	return err
 }
 
@@ -428,12 +461,13 @@ func (r *Runner) wanted(ctx context.Context, job *store.Job) bool {
 }
 
 // release gives up this process's job leases, on shutdown (upstream
-// release).
-func (r *Runner) release(ctx context.Context) {
+// release). The Run context is already cancelled by then, so the
+// store write uses a detached one.
+func (r *Runner) release() {
 	r.mu.Lock()
 	r.stopped = true
 	r.mu.Unlock()
-	if err := r.store.ReleaseLeases(ctx, r.owner); err != nil {
+	if err := r.store.ReleaseLeases(context.WithoutCancel(context.Background()), r.owner); err != nil {
 		slog.Warn("releasing job leases failed", "err", err)
 	}
 }
@@ -442,6 +476,7 @@ func (r *Runner) release(ctx context.Context) {
 // failed first issuance, at startup and every five minutes (upstream
 // run_reconcile).
 func (r *Runner) runReconcile(ctx context.Context) {
+	defer close(r.reconcileDone)
 	r.reconcile(ctx)
 	ticker := time.NewTicker(5 * time.Minute)
 	defer ticker.Stop()

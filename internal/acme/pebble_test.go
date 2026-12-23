@@ -98,6 +98,10 @@ func buildStack(t *testing.T, pebbleURL, challtestsrvURL string) *stack {
 	go runner.Run(ctx)
 	t.Cleanup(func() {
 		cancel()
+		// Wait until the loop, the reconcile and every attempt have
+		// finished before the store closes, so no goroutine writes to
+		// a closed database.
+		runner.WaitIdle()
 		st.Close()
 	})
 	return &stack{
@@ -138,13 +142,34 @@ func (s *stack) waitReady(t *testing.T, tunnelID, certificateID string) tunnel.C
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
-	status, _ := s.store.JobStatus(context.Background(), certificateID)
-	t.Logf("job status: %q, attempts: %d", status, func() int { n, _ := s.store.JobAttempts(context.Background(), certificateID); return n }())
-	if lastError, err := s.store.JobLastError(context.Background(), certificateID); err == nil {
-		t.Logf("job last error: %s", lastError)
-	}
+	s.dumpJob(t, certificateID)
 	t.Fatal("certificate never became ready within 60s")
 	return tunnel.CertificateInfo{}
+}
+
+// waitDone polls the job until it reached status, for up to 30s
+// (recording the outcome happens right after the certificate is
+// committed, so the two must not be assumed simultaneous).
+func (s *stack) waitDone(t *testing.T, certificateID, status string) {
+	t.Helper()
+	deadline := time.Now().Add(30 * time.Second)
+	for time.Now().Before(deadline) {
+		if current, _ := s.store.JobStatus(context.Background(), certificateID); current == status {
+			return
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	s.dumpJob(t, certificateID)
+	t.Fatalf("job %s never reached %s within 30s", certificateID, status)
+}
+
+// dumpJob prints the job's state for a failure message.
+func (s *stack) dumpJob(t *testing.T, certificateID string) {
+	t.Helper()
+	status, _ := s.store.JobStatus(context.Background(), certificateID)
+	attempts, _ := s.store.JobAttempts(context.Background(), certificateID)
+	lastError, _ := s.store.JobLastError(context.Background(), certificateID)
+	t.Logf("job %s: status=%q attempts=%d last_error=%s", certificateID, status, attempts, lastError)
 }
 
 func (s *stack) certificateInfo(t *testing.T, tunnelID string) tunnel.CertificateInfo {
@@ -224,11 +249,9 @@ func TestPebbleFullIssuanceWithEAB(t *testing.T) {
 	if _, err := time.Parse("2006-01-02T15:04:05.000Z", info.State.Expiry); err != nil {
 		t.Fatalf("expiry %q: %v", info.State.Expiry, err)
 	}
-	// The job recorded success.
-	status, err := s.store.JobStatus(context.Background(), certificateID)
-	if err != nil || status != "done" {
-		t.Fatalf("job status = %q, %v; want done", status, err)
-	}
+	// The job recorded success (polled, since the row is finished
+	// right after the certificate is committed).
+	s.waitDone(t, certificateID, "done")
 }
 
 // ③: a renewal — the certificate is near expiry, the renewal alarm
@@ -317,8 +340,11 @@ func TestPebbleTransientRetryRecovers(t *testing.T) {
 			if !retried {
 				t.Fatal("issued without the expected first failed attempt")
 			}
-			if status, _ := s.store.JobStatus(ctx, certificateID); status != "done" {
-				t.Fatalf("job status = %s, want done", status)
+			// The outcome row is finished right after the certificate
+			// is committed: poll for it.
+			s.waitDone(t, certificateID, "done")
+			if attempts, _ := s.store.JobAttempts(ctx, certificateID); attempts < 1 {
+				t.Fatalf("attempts = %d, want at least 1 recorded failure", attempts)
 			}
 			return
 		}
