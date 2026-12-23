@@ -137,3 +137,60 @@ On the host, restrict `data/` and `data-backups/` to the user running
 Docker Compose (the containers run as a non-root user; files they
 create are owner-writable): `chmod 700 data data-backups` and keep
 backups at `0600` (the backup script does this for its own output).
+
+## Upgrading and rolling back
+
+Versioning: builds are tagged from git — `docker build -t
+opentunnel-go:<git-tag> .` — and `docker-compose.prod.yml` pins
+`image: opentunnel-go:prod`; point that name (or an override file) at
+the tag you intend to run.
+
+### Upgrade
+
+```sh
+# 1. Back up first — mandatory. The upgrade may apply SQLite schema
+#    migrations, and the backup is the only rollback path for the data.
+scripts/backup.sh
+
+# 2. Build the new version and retag
+git fetch --tags
+docker build -t opentunnel-go:<new-tag> .
+docker tag opentunnel-go:<new-tag> opentunnel-go:prod
+
+# 3. Recreate the container
+docker compose -f docker-compose.prod.yml up -d server
+
+# 4. Watch startup and issuance
+docker compose -f docker-compose.prod.yml logs -f server
+```
+
+### Schema migrations
+
+The store uses versioned migrations (`internal/store/store.go`): a
+`schema_migrations` table records the applied version, and every start
+applies pending migrations in order (versions 1–4 exist today; all
+have been additive — new tables/columns, no rewrites). Reopening an
+already-migrated database is a no-op. Migrations are **forward-only**:
+there are no down migrations. Rollback of the binary after a schema
+bump has worked so far only because the migrations were additive — an
+older binary reading a newer schema is not guaranteed to work with
+future migrations. This is why the backup in step 1 is mandatory: if
+an upgrade must be undone after a schema migration, restore the
+database snapshot from before it.
+
+### Rollback
+
+```sh
+# 1. Stop and roll the image back
+docker compose -f docker-compose.prod.yml stop server
+docker tag opentunnel-go:<previous-tag> opentunnel-go:prod
+
+# 2. If the failed version migrated the schema (check the logs for
+#    "migration"), restore the pre-upgrade database snapshot
+#    (see "Backups and restore" above); otherwise skip this.
+rm -f data/opentunnel.db-wal data/opentunnel.db-shm   # only with the restore
+cp data-backups/<timestamp>-opentunnel.db data/opentunnel.db
+
+# 3. Start again
+docker compose -f docker-compose.prod.yml up -d server
+```
