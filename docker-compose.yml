@@ -1,0 +1,53 @@
+services:
+  server:
+    build: .
+    image: opentunnel-go:dev
+    environment:
+      OPENTUNNEL_DOMAIN: localhost
+      LOG_LEVEL: info
+      LOG_FORMAT: json
+      DATABASE_FILE: /data/opentunnel.db
+      # HTTP_MODE: serve
+      # ISSUER: local
+    volumes:
+      - ./data:/data
+    ports:
+      - "8080:8080"
+      - "8443:8443"
+
+  test:
+    image: golang:1.27-alpine
+    working_dir: /app
+    volumes:
+      - .:/app
+      - go-mod-cache:/go/pkg/mod
+      - go-build-cache:/root/.cache/go-build
+    environment:
+      # Uncomment if the container cannot reach the module proxy directly:
+      # GOPROXY: https://proxy.golang.org,direct
+      # HTTPS_PROXY: http://host.docker.internal:8888
+      # HTTP_PROXY: http://host.docker.internal:8888
+      CGO_ENABLED: "0"
+
+  debug:
+    profiles: [debug]
+    build:
+      context: .
+      dockerfile: Dockerfile.debug
+    environment:
+      OPENTUNNEL_DOMAIN: localhost
+      DATABASE_FILE: /data/opentunnel.db
+    volumes:
+      - ./data:/data
+    ports:
+      - "8080:8080"
+      - "8443:8443"
+      - "2345:2345"
+    security_opt:
+      - "seccomp:unconfined"
+    cap_add:
+      - SYS_PTRACE
+
+volumes:
+  go-mod-cache:
+  go-build-cache:

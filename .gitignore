@@ -1,0 +1,16 @@
+# Runtime data
+data/
+*.db
+*.db-wal
+*.db-shm
+
+# Build output
+dist/
+/out/
+
+# Task runner
+.task/
+
+# Local env files
+.env
+.env.*
