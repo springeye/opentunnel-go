@@ -131,6 +131,12 @@ func TestNewProviderValidation(t *testing.T) {
 	if _, err := NewProvider("aliyun", "", "", Credentials{}); err == nil {
 		t.Fatal("aliyun without credentials should fail")
 	}
+	if _, err := NewProvider("route53", "", "", Credentials{}); err == nil {
+		t.Fatal("route53 without credentials should fail")
+	}
+	if _, err := NewProvider("huawei", "", "", Credentials{}); err == nil {
+		t.Fatal("huawei without credentials should fail")
+	}
 	if _, err := NewProvider("exec", "", "", Credentials{}); err == nil {
 		t.Fatal("exec without a hook should fail")
 	}

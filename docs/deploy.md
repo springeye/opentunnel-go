@@ -17,10 +17,42 @@ docker compose -f docker-compose.prod.yml up -d --build server
 docker compose -f docker-compose.prod.yml logs -f server
 ```
 
-DNSPod only hosts the zone; ACME validation is DNS-01 through the
-Cloudflare API (the zone must also be proxied/managed by Cloudflare for
-the Cloudflare DNS provider to see it), so `CLOUDFLARE_ZONE_ID` and
-`CLOUDFLARE_API_TOKEN` are required.
+The ACME DNS-01 challenge is created through the DNS provider
+configured with `DNS_PROVIDER` and its credential variables — see
+"DNS provider credentials" below.
+
+## DNS provider credentials
+
+`DNS_PROVIDER` picks the provider; its credentials come from the
+environment (each has matching CLI flags, see README's configuration
+table). Where the credentials come from, in one line each:
+
+- `cloudflare`: `CLOUDFLARE_ZONE_ID` + `CLOUDFLARE_API_TOKEN` — the
+  zone ID is on the domain's overview page in the Cloudflare
+  dashboard; the token is created under "My Profile → API Tokens"
+  (Zone:DNS:Edit for the zone).
+- `dnspod`: `DNSPOD_ID` + `DNSPOD_KEY` — a DNSPod token's ID and key,
+  created in the DNSPod console under "API Token".
+- `aliyun`: `ALIYUN_ACCESS_KEY_ID` + `ALIYUN_ACCESS_KEY_SECRET` — an
+  AccessKey pair created in the Alibaba Cloud console under "RAM
+  AccessKeys" (give it AliyunDNSFullAccess or scoped DNS permissions).
+- `route53`: `AWS_ACCESS_KEY_ID` + `AWS_SECRET_ACCESS_KEY` (+ optional
+  `AWS_SESSION_TOKEN`) and `AWS_ROUTE53_HOSTED_ZONE_ID` — an IAM user
+  or role key with Route 53 change permissions; the hosted zone ID is
+  shown on the zone's detail page in the Route 53 console.
+- `huawei`: `HUAWEI_ACCESS_KEY` + `HUAWEI_SECRET_KEY` (+ `HUAWEI_ZONE_ID`)
+  — an access key (AK/SK) from the Huawei Cloud console under "My
+  Credentials → Access Keys" with DNS permissions; the zone ID is on
+  the public zone's detail page in the DNS console.
+- `exec`: `DNS_HOOK` — your own executable, run as
+  `<hook> create|delete <name> <value>`; no cloud credentials.
+- `challtestsrv`: `CHALLTESTSRV_URL` — Pebble's test DNS; no real
+  credentials.
+
+All four built-in cloud providers (`cloudflare`, `dnspod`, `aliyun`,
+`route53`, `huawei`) are **LIVE-UNTESTED**: implemented and covered by
+API-mock unit tests, but never exercised with real credentials —
+verify with a throwaway zone before relying on them in production.
 
 ## Rate limiting and topology: two modes
 

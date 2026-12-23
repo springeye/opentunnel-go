@@ -104,7 +104,7 @@ Pebble's), `ACME_DNS_PROPAGATION_TIMEOUT_MS` (`10000`, wait for public
 resolvers to see the TXT records; `0` skips),
 `ACME_POLL_INTERVAL_MS` (`5000`, pause between authorization and order
 polls), `DNS_PROVIDER` (`cloudflare` | `dnspod` | `aliyun` | `route53`
-| `exec` | `challtestsrv`),
+| `huawei` | `exec` | `challtestsrv`),
 `DNS_HOOK` (required with `exec`: an executable run as
 `<hook> create|delete <name> <value>`), `CHALLTESTSRV_URL`
 (required with `challtestsrv`: pebble-challtestsrv's management URL),
@@ -118,6 +118,8 @@ ID and key; LIVE-UNTESTED, see README),
 `AWS_ACCESS_KEY_ID` + `AWS_SECRET_ACCESS_KEY` (+ optional
 `AWS_SESSION_TOKEN`, and `AWS_ROUTE53_HOSTED_ZONE_ID`) required with
 `route53` (LIVE-UNTESTED, see README),
+`HUAWEI_ACCESS_KEY` + `HUAWEI_SECRET_KEY` (+ `HUAWEI_ZONE_ID`)
+required with `huawei` (LIVE-UNTESTED, see README),
 `ISSUANCE_CONCURRENCY` (`4`, ACME orders at once; one slot is kept for
 renewals), `ISSUANCE_RETRY_DELAY_MS` (`15000`, delay before the second
 attempt; doubles per attempt with jitter, capped at an hour; transient

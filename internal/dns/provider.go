@@ -387,6 +387,9 @@ type Credentials struct {
 	AWSSecretAccessKey     string
 	AWSSessionToken        string
 	AWSRoute53HostedZoneID string
+	HuaweiAccessKey        string
+	HuaweiSecretKey        string
+	HuaweiZoneID           string
 }
 
 // NewProvider builds the provider DNS_PROVIDER names.
@@ -415,6 +418,14 @@ func NewProvider(provider, hook, challtestsrvURL string, creds Credentials) (Pro
 			return nil, errors.New("AWS_ROUTE53_HOSTED_ZONE_ID is required with DNS_PROVIDER=route53")
 		}
 		return NewRoute53(route53API, creds.AWSAccessKeyID, creds.AWSSecretAccessKey, creds.AWSSessionToken, creds.AWSRoute53HostedZoneID), nil
+	case "huawei":
+		if creds.HuaweiAccessKey == "" || creds.HuaweiSecretKey == "" {
+			return nil, errors.New("HUAWEI_ACCESS_KEY and HUAWEI_SECRET_KEY are required with DNS_PROVIDER=huawei")
+		}
+		if creds.HuaweiZoneID == "" {
+			return nil, errors.New("HUAWEI_ZONE_ID is required with DNS_PROVIDER=huawei")
+		}
+		return NewHuawei(huaweiDNSAPI, creds.HuaweiAccessKey, creds.HuaweiSecretKey, creds.HuaweiZoneID), nil
 	case "exec":
 		if hook == "" {
 			return nil, errors.New("DNS_HOOK is required with DNS_PROVIDER=exec")
@@ -429,6 +440,6 @@ func NewProvider(provider, hook, challtestsrvURL string, creds Credentials) (Pro
 		}
 		return NewChallTestSrv(challtestsrvURL), nil
 	default:
-		return nil, fmt.Errorf("invalid DNS_PROVIDER %q: must be cloudflare, dnspod, aliyun, route53, exec or challtestsrv", provider)
+		return nil, fmt.Errorf("invalid DNS_PROVIDER %q: must be cloudflare, dnspod, aliyun, route53, huawei, exec or challtestsrv", provider)
 	}
 }

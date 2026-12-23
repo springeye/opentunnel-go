@@ -113,6 +113,9 @@ func run() error {
 			AWSSecretAccessKey:     cfg.AWSSecretAccessKey,
 			AWSSessionToken:        cfg.AWSSessionToken,
 			AWSRoute53HostedZoneID: cfg.AWSRoute53HostedZoneID,
+			HuaweiAccessKey:        cfg.HuaweiAccessKey,
+			HuaweiSecretKey:        cfg.HuaweiSecretKey,
+			HuaweiZoneID:           cfg.HuaweiZoneID,
 		})
 		if err != nil {
 			return err

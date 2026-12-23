@@ -119,6 +119,8 @@ DNS_HOOK=/usr/local/bin/dns-hook \
   `aliyun` (Aliyun DNS, an AccessKey pair — **LIVE-UNTESTED**),
   `route53` (AWS Route 53, an AccessKey pair + hosted zone ID —
   **LIVE-UNTESTED**),
+  `huawei` (Huawei Cloud DNS, an AK/SK pair + zone ID —
+  **LIVE-UNTESTED**),
   `exec` (`DNS_HOOK` is run as `<hook> create|delete <name> <value>`;
   both operations must be idempotent), or `challtestsrv`
   (`CHALLTESTSRV_URL`, Pebble's test DNS). The server waits up to
@@ -176,13 +178,14 @@ win when both are set.
 | `ACME_CA_BUNDLE` | unset | Extra PEM roots for the ACME server's endpoint (Pebble) |
 | `ACME_DNS_PROPAGATION_TIMEOUT_MS` | `10000` | Wait for public resolvers to see the TXT records; `0` skips |
 | `ACME_POLL_INTERVAL_MS` | `5000` | Pause between authorization/order polls |
-| `DNS_PROVIDER` | `cloudflare` | `cloudflare` (LIVE-UNTESTED), `dnspod` (LIVE-UNTESTED), `aliyun` (LIVE-UNTESTED), `route53` (LIVE-UNTESTED), `exec` (a hook executable), or `challtestsrv` (Pebble's test DNS) |
+| `DNS_PROVIDER` | `cloudflare` | `cloudflare`, `dnspod`, `aliyun`, `route53`, `huawei` (all four cloud providers LIVE-UNTESTED), `exec` (a hook executable), or `challtestsrv` (Pebble's test DNS) |
 | `DNS_HOOK` | unset | With `exec`: executable run as `<hook> create|delete <name> <value>` |
 | `CHALLTESTSRV_URL` | unset | With `challtestsrv`: pebble-challtestsrv management URL |
 | `CLOUDFLARE_ZONE_ID` / `CLOUDFLARE_API_TOKEN` | unset | Required with the Cloudflare provider |
 | `DNSPOD_ID` / `DNSPOD_KEY` | unset | Required with the DNSPod provider (a DNSPod token's ID and key) |
 | `ALIYUN_ACCESS_KEY_ID` / `ALIYUN_ACCESS_KEY_SECRET` | unset | Required with the Aliyun provider (an AccessKey pair) |
 | `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` (+ `AWS_SESSION_TOKEN`, `AWS_ROUTE53_HOSTED_ZONE_ID`) | unset | Required with the Route 53 provider (an AccessKey pair, optional session token, and the hosted zone ID) |
+| `HUAWEI_ACCESS_KEY` / `HUAWEI_SECRET_KEY` (+ `HUAWEI_ZONE_ID`) | unset | Required with the Huawei provider (an AK/SK pair and the zone ID) |
 | `ISSUANCE_CONCURRENCY` | `4` | ACME orders at once; one slot kept for renewals |
 | `ISSUANCE_RETRY_DELAY_MS` | `15000` | Delay before the second issuance attempt; doubles with jitter, capped at an hour |
 

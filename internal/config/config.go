@@ -110,6 +110,9 @@ type Config struct {
 	AWSSecretAccessKey          string
 	AWSSessionToken             string
 	AWSRoute53HostedZoneID      string
+	HuaweiAccessKey             string
+	HuaweiSecretKey             string
+	HuaweiZoneID                string
 	IssuanceConcurrency         int
 	IssuanceRetryDelayMS        int
 }
@@ -174,6 +177,9 @@ func Load(args []string) (*Config, error) {
 		AWSSecretAccessKey:          envOr("AWS_SECRET_ACCESS_KEY", ""),
 		AWSSessionToken:             envOr("AWS_SESSION_TOKEN", ""),
 		AWSRoute53HostedZoneID:      envOr("AWS_ROUTE53_HOSTED_ZONE_ID", ""),
+		HuaweiAccessKey:             envOr("HUAWEI_ACCESS_KEY", ""),
+		HuaweiSecretKey:             envOr("HUAWEI_SECRET_KEY", ""),
+		HuaweiZoneID:                envOr("HUAWEI_ZONE_ID", ""),
 		IssuanceConcurrency:         4,
 		IssuanceRetryDelayMS:        15_000,
 	}
@@ -265,6 +271,9 @@ func Load(args []string) (*Config, error) {
 	fs.StringVar(&cfg.AWSSecretAccessKey, "aws-secret-access-key", cfg.AWSSecretAccessKey, "AWS secret AccessKey (AWS_SECRET_ACCESS_KEY)")
 	fs.StringVar(&cfg.AWSSessionToken, "aws-session-token", cfg.AWSSessionToken, "AWS session token (AWS_SESSION_TOKEN)")
 	fs.StringVar(&cfg.AWSRoute53HostedZoneID, "aws-route53-hosted-zone-id", cfg.AWSRoute53HostedZoneID, "Route 53 hosted zone ID (AWS_ROUTE53_HOSTED_ZONE_ID)")
+	fs.StringVar(&cfg.HuaweiAccessKey, "huawei-access-key", cfg.HuaweiAccessKey, "Huawei Cloud access key AK (HUAWEI_ACCESS_KEY)")
+	fs.StringVar(&cfg.HuaweiSecretKey, "huawei-secret-key", cfg.HuaweiSecretKey, "Huawei Cloud secret key SK (HUAWEI_SECRET_KEY)")
+	fs.StringVar(&cfg.HuaweiZoneID, "huawei-zone-id", cfg.HuaweiZoneID, "Huawei Cloud DNS zone ID (HUAWEI_ZONE_ID)")
 	fs.IntVar(&cfg.IssuanceConcurrency, "issuance-concurrency", cfg.IssuanceConcurrency, "ACME orders at once; one slot is kept for renewals (ISSUANCE_CONCURRENCY)")
 	fs.IntVar(&cfg.IssuanceRetryDelayMS, "issuance-retry-delay-ms", cfg.IssuanceRetryDelayMS, "delay before the second issuance attempt in ms (ISSUANCE_RETRY_DELAY_MS)")
 
@@ -318,9 +327,9 @@ func (c *Config) Validate() error {
 			return fmt.Errorf("ACME_EAB_KID and ACME_EAB_HMAC_KEY must be given together")
 		}
 		switch c.DNSProvider {
-		case "cloudflare", "dnspod", "aliyun", "route53", "exec", "challtestsrv":
+		case "cloudflare", "dnspod", "aliyun", "route53", "huawei", "exec", "challtestsrv":
 		default:
-			return fmt.Errorf("invalid DNS_PROVIDER %q: must be cloudflare, dnspod, aliyun, route53, exec or challtestsrv", c.DNSProvider)
+			return fmt.Errorf("invalid DNS_PROVIDER %q: must be cloudflare, dnspod, aliyun, route53, huawei, exec or challtestsrv", c.DNSProvider)
 		}
 	default:
 		return fmt.Errorf("invalid ISSUER %q: must be local or acme", c.Issuer)
