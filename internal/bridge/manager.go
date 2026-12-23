@@ -56,21 +56,48 @@ type Manager struct {
 
 	nextConn atomic.Uint32
 
+	// OnAttached, when set, runs after a successful attach (the
+	// service's attach renewal check). Called on its own goroutine;
+	// failures never affect the attach.
+	OnAttached func(ctx context.Context, tunnelID string)
+
 	// Tunables, overridden by tests. Defaults mirror upstream.
 	AttachTimeout time.Duration
 	StaleAfter    time.Duration
 	SweepInterval time.Duration
+
+	// lastConnectedInterval caps how often an attach writes
+	// lastConnectedAt (upstream LAST_CONNECTED_INTERVAL_MS).
+	lastConnectedInterval time.Duration
 }
 
 // NewManager creates the bridge manager over the tunnel store.
 func NewManager(st *store.Store) *Manager {
 	return &Manager{
-		store:         st,
-		tunnels:       make(map[string]*tunnelState),
-		AttachTimeout: AttachTimeout,
-		StaleAfter:    time.Duration(StaleBridgeMS) * time.Millisecond,
-		SweepInterval: time.Second,
+		store:                 st,
+		tunnels:               make(map[string]*tunnelState),
+		AttachTimeout:         AttachTimeout,
+		StaleAfter:            time.Duration(StaleBridgeMS) * time.Millisecond,
+		SweepInterval:         time.Second,
+		lastConnectedInterval: time.Hour,
 	}
+}
+
+// HasAttached reports whether the tunnel has a live attached bridge
+// (upstream EntryState::attached; the API's state comes from this).
+func (m *Manager) HasAttached(tunnelID string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	ts := m.tunnels[tunnelID]
+	if ts == nil {
+		return false
+	}
+	for s := range ts.sessions {
+		if s.isAttached() {
+			return true
+		}
+	}
+	return false
 }
 
 // Start runs the stale-bridge sweep in the background (upstream
@@ -265,7 +292,42 @@ func (m *Manager) attach(s *session, token string, routes []string, maxConns uin
 	}
 	s.mu.Unlock()
 	s.touch()
+	// Post-attach bookkeeping (upstream after_attach, which "None of
+	// it delays or fails the attach"): record online + lastConnectedAt
+	// (at most hourly), then the renewal check.
+	go m.recordConnected(s.tunnelID)
+	if m.OnAttached != nil {
+		go m.OnAttached(context.Background(), s.tunnelID)
+	}
 	return attachOutcome{ok: true}
+}
+
+// recordConnected marks the record online with lastConnectedAt, at
+// most once per lastConnectedInterval (upstream after_attach's
+// bookkeeping: written only when the state is not already freshly
+// online). A failed write happens again on the next attach.
+func (m *Manager) recordConnected(id string) {
+	ctx := context.Background()
+	for attempt := 0; attempt < 5; attempt++ {
+		loaded, found, err := m.store.LoadTunnel(ctx, id)
+		if err != nil || !found || loaded.Record.IsDeleted() {
+			return
+		}
+		rec := loaded.Record
+		now := time.Now()
+		if rec.State == tunnel.StateOnline && rec.LastConnectedAt != "" {
+			if at, err := time.Parse("2006-01-02T15:04:05.000Z", rec.LastConnectedAt); err == nil &&
+				now.Sub(at) < m.lastConnectedInterval {
+				return
+			}
+		}
+		rec.State = tunnel.StateOnline
+		rec.LastConnectedAt = now.UTC().Format("2006-01-02T15:04:05.000Z")
+		if _, err := m.store.SaveTunnel(ctx, rec, loaded.Revision); err == nil {
+			return
+		}
+		// Lost the race: re-read and retry.
+	}
 }
 
 // retireStaleLocked retires attached bridges whose client is gone

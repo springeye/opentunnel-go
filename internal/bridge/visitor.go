@@ -86,10 +86,11 @@ func (ch *channel) readPump() {
 			}
 		}
 		if err == io.EOF {
-			// The visitor will not send more: half-close toward the
-			// bridge, but keep carrying bridge→visitor bytes.
+			// The visitor will not send more: tell the bridge, but
+			// keep carrying bridge→visitor bytes (upstream upload's
+			// half-close only sends End; the connection stays
+			// registered until the bridge ends or resets it).
 			ch.sess.enqueueMessage(endMessage{Type: "end", Conn: ch.conn}.json())
-			ch.sess.removeChannel(ch.conn, ch)
 			return
 		}
 		if err != nil {

@@ -402,13 +402,25 @@ func TestDeleteClosesBridges(t *testing.T) {
 	expectClose(t, conn, 1000, reasonDeleted)
 
 	// Mark the record deleted, as DELETE does before closing bridges.
-	loaded, found, _ := h.m.store.LoadTunnel(context.Background(), "readytunnel")
-	if !found {
-		t.Fatal("tunnel vanished")
-	}
-	loaded.Record.DeletedAt = "2026-12-23T00:00:00.000Z"
-	if _, err := h.m.store.SaveTunnel(context.Background(), loaded.Record, loaded.Revision); err != nil {
-		t.Fatal(err)
+	// The attach bookkeeping may write online/lastConnectedAt
+	// concurrently, so retry on a lost race.
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		loaded, found, _ := h.m.store.LoadTunnel(context.Background(), "readytunnel")
+		if !found {
+			t.Fatal("tunnel vanished")
+		}
+		if loaded.Record.IsDeleted() {
+			break
+		}
+		loaded.Record.DeletedAt = "2026-12-23T00:00:00.000Z"
+		if _, err := h.m.store.SaveTunnel(context.Background(), loaded.Record, loaded.Revision); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("could not mark the record deleted")
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 
 	after := h.dial("readytunnel", SubprotocolV1)
