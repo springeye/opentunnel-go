@@ -1,7 +1,6 @@
 package config
 
 import (
-	"strings"
 	"testing"
 )
 
@@ -90,7 +89,6 @@ func TestInvalidValues(t *testing.T) {
 		key  string
 		val  string
 	}{
-		{"redirect not implemented", "HTTP_MODE", "redirect"},
 		{"bad http mode", "HTTP_MODE", "bogus"},
 		{"bad log format", "LOG_FORMAT", "yaml"},
 		{"bad issuer", "ISSUER", "letsencrypt"},
@@ -98,12 +96,16 @@ func TestInvalidValues(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			setEnv(t, tc.key, tc.val)
+			if tc.key == "HTTP_MODE" && tc.val == "redirect" {
+				// redirect is valid since M3
+				if _, err := Load([]string{}); err != nil {
+					t.Fatalf("redirect should be valid now, got: %v", err)
+				}
+				return
+			}
 			_, err := Load([]string{})
 			if err == nil {
 				t.Fatalf("expected error for %s=%s", tc.key, tc.val)
-			}
-			if tc.key == "HTTP_MODE" && tc.val == "redirect" && !strings.Contains(err.Error(), "M3") {
-				t.Errorf("redirect error should mention M3, got: %v", err)
 			}
 		})
 	}
