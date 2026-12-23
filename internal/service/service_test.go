@@ -11,7 +11,9 @@ import (
 	"errors"
 	"path/filepath"
 	"testing"
+	"time"
 
+	"github.com/springeye/opentunnel-go/internal/cert"
 	"github.com/springeye/opentunnel-go/internal/store"
 	"github.com/springeye/opentunnel-go/internal/tunnel"
 )
@@ -144,6 +146,58 @@ func TestBindCertificateLifecycle(t *testing.T) {
 	// A different CSR while issuing conflicts.
 	if _, err := svc.BindCertificate(ctx, id, token, csrFor(t, hostname)); err == nil {
 		t.Error("bind a different CSR while issuing succeeded, want InProgressError")
+	}
+}
+
+// TestBindCertificateIssueSurvivesContextCancel reproduces the official
+// client deadlock: the bind handler answers 202 and its request context
+// goes away, yet the issuance (a background job upstream) must still
+// finish. With a local CA issuer, the certificate must reach `ready`
+// even though the bind's context was cancelled right after the call.
+func TestBindCertificateIssueSurvivesContextCancel(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "test.db")
+	st, err := store.Open(path)
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	defer st.Close()
+	ca, err := cert.LoadLocalCA(context.Background(), st, 90)
+	if err != nil {
+		t.Fatalf("LoadLocalCA: %v", err)
+	}
+	svc := NewService(st, "opentunnel.test")
+	svc.SetIssuer(ca)
+
+	created, err := svc.Create(context.Background())
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	info, err := svc.BindCertificate(ctx, created.Info.ID, created.Token, csrFor(t, created.Info.Hostname))
+	cancel() // The HTTP handler has returned; the request context is gone.
+	if err != nil {
+		t.Fatalf("BindCertificate: %v", err)
+	}
+
+	// The background issuance must turn `issuing` into `ready` despite
+	// the cancelled request context.
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		got, err := svc.Certificate(context.Background(), created.Info.ID, created.Token)
+		if err != nil {
+			t.Fatalf("Certificate: %v", err)
+		}
+		if got.State.Type == tunnel.CertStateReady {
+			if got.ID != info.ID {
+				t.Fatalf("ready certificate ID = %q, want %q", got.ID, info.ID)
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("certificate still %+v after 5s, want ready (issuance observed the request cancellation)", got.State)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }
 

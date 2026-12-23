@@ -185,7 +185,9 @@ func (s *Service) issueFor(ctx context.Context, id string) {
 	if rec.Certificate.State.Type != tunnel.CertStateIssuing {
 		return
 	}
-	go s.issue(ctx, id, rec.CertificateID, rec.Identifiers(), rec.CertificateCSR, false)
+	// The bind HTTP handler has returned (answering 202) and its request
+	// context is gone; the issuance must not observe that cancellation.
+	go s.issue(context.WithoutCancel(ctx), id, rec.CertificateID, rec.Identifiers(), rec.CertificateCSR, false)
 }
 
 // issue runs one certificate order and commits its outcome, whether
