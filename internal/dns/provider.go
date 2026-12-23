@@ -377,12 +377,16 @@ func (c *cloudflare) deleteID(id string) error {
 // Credentials carries every DNS provider's credentials; config fills
 // it from the environment.
 type Credentials struct {
-	CloudflareZoneID      string
-	CloudflareAPIToken    string
-	DNSPodID              string
-	DNSPodKey             string
-	AliyunAccessKeyID     string
-	AliyunAccessKeySecret string
+	CloudflareZoneID       string
+	CloudflareAPIToken     string
+	DNSPodID               string
+	DNSPodKey              string
+	AliyunAccessKeyID      string
+	AliyunAccessKeySecret  string
+	AWSAccessKeyID         string
+	AWSSecretAccessKey     string
+	AWSSessionToken        string
+	AWSRoute53HostedZoneID string
 }
 
 // NewProvider builds the provider DNS_PROVIDER names.
@@ -403,6 +407,14 @@ func NewProvider(provider, hook, challtestsrvURL string, creds Credentials) (Pro
 			return nil, errors.New("ALIYUN_ACCESS_KEY_ID and ALIYUN_ACCESS_KEY_SECRET are required with DNS_PROVIDER=aliyun")
 		}
 		return NewAliyun(aliyunDNSAPI, creds.AliyunAccessKeyID, creds.AliyunAccessKeySecret), nil
+	case "route53":
+		if creds.AWSAccessKeyID == "" || creds.AWSSecretAccessKey == "" {
+			return nil, errors.New("AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY are required with DNS_PROVIDER=route53")
+		}
+		if creds.AWSRoute53HostedZoneID == "" {
+			return nil, errors.New("AWS_ROUTE53_HOSTED_ZONE_ID is required with DNS_PROVIDER=route53")
+		}
+		return NewRoute53(route53API, creds.AWSAccessKeyID, creds.AWSSecretAccessKey, creds.AWSSessionToken, creds.AWSRoute53HostedZoneID), nil
 	case "exec":
 		if hook == "" {
 			return nil, errors.New("DNS_HOOK is required with DNS_PROVIDER=exec")
@@ -417,6 +429,6 @@ func NewProvider(provider, hook, challtestsrvURL string, creds Credentials) (Pro
 		}
 		return NewChallTestSrv(challtestsrvURL), nil
 	default:
-		return nil, fmt.Errorf("invalid DNS_PROVIDER %q: must be cloudflare, dnspod, aliyun, exec or challtestsrv", provider)
+		return nil, fmt.Errorf("invalid DNS_PROVIDER %q: must be cloudflare, dnspod, aliyun, route53, exec or challtestsrv", provider)
 	}
 }

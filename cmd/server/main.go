@@ -103,12 +103,16 @@ func run() error {
 		tunnels.SetIssuer(ca)
 	case "acme":
 		provider, err := dns.NewProvider(cfg.DNSProvider, cfg.DNSHook, cfg.ChallTestSrvURL, dns.Credentials{
-			CloudflareZoneID:      cfg.CloudflareZoneID,
-			CloudflareAPIToken:    cfg.CloudflareAPIToken,
-			DNSPodID:              cfg.DNSPodID,
-			DNSPodKey:             cfg.DNSPodKey,
-			AliyunAccessKeyID:     cfg.AliyunAccessKeyID,
-			AliyunAccessKeySecret: cfg.AliyunAccessKeySecret,
+			CloudflareZoneID:       cfg.CloudflareZoneID,
+			CloudflareAPIToken:     cfg.CloudflareAPIToken,
+			DNSPodID:               cfg.DNSPodID,
+			DNSPodKey:              cfg.DNSPodKey,
+			AliyunAccessKeyID:      cfg.AliyunAccessKeyID,
+			AliyunAccessKeySecret:  cfg.AliyunAccessKeySecret,
+			AWSAccessKeyID:         cfg.AWSAccessKeyID,
+			AWSSecretAccessKey:     cfg.AWSSecretAccessKey,
+			AWSSessionToken:        cfg.AWSSessionToken,
+			AWSRoute53HostedZoneID: cfg.AWSRoute53HostedZoneID,
 		})
 		if err != nil {
 			return err

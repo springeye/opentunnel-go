@@ -103,8 +103,8 @@ is generated and stored in the database so the same account is reused),
 Pebble's), `ACME_DNS_PROPAGATION_TIMEOUT_MS` (`10000`, wait for public
 resolvers to see the TXT records; `0` skips),
 `ACME_POLL_INTERVAL_MS` (`5000`, pause between authorization and order
-polls), `DNS_PROVIDER` (`cloudflare` | `dnspod` | `aliyun` | `exec` |
-`challtestsrv`),
+polls), `DNS_PROVIDER` (`cloudflare` | `dnspod` | `aliyun` | `route53`
+| `exec` | `challtestsrv`),
 `DNS_HOOK` (required with `exec`: an executable run as
 `<hook> create|delete <name> <value>`), `CHALLTESTSRV_URL`
 (required with `challtestsrv`: pebble-challtestsrv's management URL),
@@ -115,6 +115,9 @@ credentials were available, see README),
 ID and key; LIVE-UNTESTED, see README),
 `ALIYUN_ACCESS_KEY_ID` + `ALIYUN_ACCESS_KEY_SECRET` (required with
 `aliyun`: an AccessKey pair; LIVE-UNTESTED, see README),
+`AWS_ACCESS_KEY_ID` + `AWS_SECRET_ACCESS_KEY` (+ optional
+`AWS_SESSION_TOKEN`, and `AWS_ROUTE53_HOSTED_ZONE_ID`) required with
+`route53` (LIVE-UNTESTED, see README),
 `ISSUANCE_CONCURRENCY` (`4`, ACME orders at once; one slot is kept for
 renewals), `ISSUANCE_RETRY_DELAY_MS` (`15000`, delay before the second
 attempt; doubles per attempt with jitter, capped at an hour; transient
