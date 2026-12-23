@@ -18,3 +18,6 @@ e2e/opentunnel-*
 # Local env files
 .env
 .env.*
+
+# Session scratch
+.scratch/
