@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -77,7 +78,7 @@ func (h *harness) seedTunnel(id string, ready bool) string {
 }
 
 // dial connects a WebSocket bridge client with the given subprotocols.
-func (h *harness) dial(id string, subprotocols ...string) *websocket.Conn {
+func (h *harness) dial(id string, subprotocols ...string) *wsClient {
 	h.t.Helper()
 	dialer := websocket.Dialer{Subprotocols: subprotocols, HandshakeTimeout: 5 * time.Second}
 	url := "ws" + strings.TrimPrefix(h.srv.URL, "http") + "/api/tunnel/" + id + "/connect"
@@ -90,25 +91,39 @@ func (h *harness) dial(id string, subprotocols ...string) *websocket.Conn {
 		h.t.Fatalf("dial: %v (status %d)", err, status)
 	}
 	h.t.Cleanup(func() { conn.Close() })
-	return conn
+	return &wsClient{conn: conn}
 }
 
-func sendJSON(t *testing.T, conn *websocket.Conn, value any) {
+// wsClient wraps a test-side WebSocket connection, serializing every
+// write: gorilla allows one concurrent writer per connection, and the
+// visitor tests write from background goroutines.
+type wsClient struct {
+	conn *websocket.Conn
+	mu   sync.Mutex
+}
+
+func (c *wsClient) write(kind int, data []byte) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.conn.WriteMessage(kind, data)
+}
+
+func sendJSON(t *testing.T, c *wsClient, value any) {
 	t.Helper()
 	b, err := json.Marshal(value)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := conn.WriteMessage(websocket.TextMessage, b); err != nil {
+	if err := c.write(websocket.TextMessage, b); err != nil {
 		t.Fatalf("send %v: %v", value, err)
 	}
 }
 
 // readControl reads the next text message as a JSON object.
-func readControl(t *testing.T, conn *websocket.Conn) map[string]any {
+func readControl(t *testing.T, c *wsClient) map[string]any {
 	t.Helper()
 	for {
-		kind, data, err := conn.ReadMessage()
+		kind, data, err := c.conn.ReadMessage()
 		if err != nil {
 			t.Fatalf("read control: %v", err)
 		}
@@ -125,10 +140,10 @@ func readControl(t *testing.T, conn *websocket.Conn) map[string]any {
 
 // expectClose reads until the connection closes and checks the code
 // and reason.
-func expectClose(t *testing.T, conn *websocket.Conn, code int, reason string) {
+func expectClose(t *testing.T, c *wsClient, code int, reason string) {
 	t.Helper()
 	for {
-		_, _, err := conn.ReadMessage()
+		_, _, err := c.conn.ReadMessage()
 		if err == nil {
 			continue
 		}
@@ -257,14 +272,14 @@ func TestAttachRequiresTokenAndControl(t *testing.T) {
 
 	// A non-object text message: invalid control.
 	conn = h.dial("readytunnel", SubprotocolV1)
-	if err := conn.WriteMessage(websocket.TextMessage, []byte("not json")); err != nil {
+	if err := conn.write(websocket.TextMessage, []byte("not json")); err != nil {
 		t.Fatal(err)
 	}
 	expectClose(t, conn, 1008, reasonInvalidControl)
 
 	// Binary before attach: attach required.
 	conn = h.dial("readytunnel", SubprotocolV1)
-	if err := conn.WriteMessage(websocket.BinaryMessage, []byte("early")); err != nil {
+	if err := conn.write(websocket.BinaryMessage, []byte("early")); err != nil {
 		t.Fatal(err)
 	}
 	expectClose(t, conn, 1008, reasonAttachRequired)
@@ -282,7 +297,7 @@ func TestOversizedMessageBeforeAttach(t *testing.T) {
 	h.seedTunnel("readytunnel", true)
 	conn := h.dial("readytunnel", SubprotocolV1)
 	big := make([]byte, MaxMessage+1)
-	if err := conn.WriteMessage(websocket.TextMessage, big); err != nil {
+	if err := conn.write(websocket.TextMessage, big); err != nil {
 		t.Fatal(err)
 	}
 	expectClose(t, conn, 1009, "")
@@ -313,18 +328,18 @@ func TestRouteConflictAndRelease(t *testing.T) {
 	}
 
 	// Once the first bridge is gone its routes are given away.
-	first.Close()
+	first.conn.Close()
 	deadline := time.Now().Add(2 * time.Second)
 	for {
 		retry := h.dial("readytunnel", SubprotocolV1)
 		sendJSON(t, retry, attachWithMaxConns(token, []string{"api"}, 0))
-		kind, data, err := retry.ReadMessage()
+		kind, data, err := retry.conn.ReadMessage()
 		if err != nil {
 			t.Fatalf("read after release: %v", err)
 		}
 		var value map[string]any
 		json.Unmarshal(data, &value)
-		retry.Close()
+		retry.conn.Close()
 		if value["type"] == "attached" && kind == websocket.TextMessage {
 			break
 		}
@@ -442,7 +457,7 @@ func TestVisitorInjection(t *testing.T) {
 	go func() {
 		visitorSide.Write(hello)
 	}()
-	kind, data, err := conn.ReadMessage()
+	kind, data, err := conn.conn.ReadMessage()
 	if err != nil {
 		t.Fatalf("read frame: %v", err)
 	}
@@ -466,7 +481,7 @@ func TestVisitorInjection(t *testing.T) {
 			if end > len(big) {
 				end = len(big)
 			}
-			conn.WriteMessage(websocket.BinaryMessage, BuildFrame(connID, big[offset:end]))
+			conn.write(websocket.BinaryMessage, BuildFrame(connID, big[offset:end]))
 		}
 	}()
 	got := make([]byte, 0, len(big))
