@@ -56,10 +56,11 @@ relay), `HTTP_LISTEN` (`:8080`, `off` disables), `HTTP_MODE` (`serve` or
 `redirect`; `redirect` answers /health and 301s everything else to HTTPS —
 compose keeps `serve` for local development, upstream production runs
 `redirect`), `LOG_LEVEL` (`info`), `LOG_FORMAT` (`json`|`text`),
-`DATABASE_FILE` (`./data/opentunnel.db`), `ISSUER` (only `local`),
+`DATABASE_FILE` (`./data/opentunnel.db`), `ISSUER` (`local` (the insecure
+test CA) or `acme` (standard RFC 8555 issuance)),
 `TLS_CERT_FILE` + `TLS_KEY_FILE` (explicit API-domain certificate; both or
-neither, wins over the local CA), `LOCAL_CA_FILE`
-(`./data/local-ca.pem`, where the local CA certificate is written),
+neither, wins over the issuer), `LOCAL_CA_FILE`
+(`./data/local-ca.pem`, where the local CA certificate is written; `local` only),
 `LOCAL_CA_VALIDITY_DAYS` (`90`, validity of locally signed certificates,
 clamped to at least 45 so renewals never land in the past),
 `CONNECTION_IDLE_TIMEOUT_MS` (`900000`, reset a carried connection quiet
@@ -76,6 +77,51 @@ client; unset or `off` trusts none and uses the TCP peer address),
 `BUFFERED_BYTES_LIMIT` (`268435456`, bytes of connection data held in
 memory at once).
 
+ACME configuration (used with `ISSUER=acme`): `ACME_URL` (default the
+Let's Encrypt production directory
+`https://acme-v02.api.letsencrypt.org/directory`), `ACME_EMAIL`
+(required, the account contact), `ACME_EAB_KID` + `ACME_EAB_HMAC_KEY`
+(external account binding, e.g. for ZeroSSL; given together),
+`ACME_ACCOUNT_KEY_JWK` (the account's P-256 private JWK; when unset one
+is generated and stored in the database so the same account is reused),
+`ACME_CA_BUNDLE` (extra PEM roots for the ACME server's endpoint, e.g.
+Pebble's), `ACME_DNS_PROPAGATION_TIMEOUT_MS` (`10000`, wait for public
+resolvers to see the TXT records; `0` skips),
+`ACME_POLL_INTERVAL_MS` (`5000`, pause between authorization and order
+polls), `DNS_PROVIDER` (`cloudflare` | `exec` | `challtestsrv`),
+`DNS_HOOK` (required with `exec`: an executable run as
+`<hook> create|delete <name> <value>`), `CHALLTESTSRV_URL`
+(required with `challtestsrv`: pebble-challtestsrv's management URL),
+`CLOUDFLARE_ZONE_ID` + `CLOUDFLARE_API_TOKEN` (required with
+`cloudflare`; the Cloudflare provider is LIVE-UNTESTED — no real
+credentials were available, see README),
+`ISSUANCE_CONCURRENCY` (`4`, ACME orders at once; one slot is kept for
+renewals), `ISSUANCE_RETRY_DELAY_MS` (`15000`, delay before the second
+attempt; doubles per attempt with jitter, capped at an hour; transient
+failures retry until one day after the job was queued, permanent ones
+fail at once, unknown ones three times).
+
+### Pebble tests
+
+The ACME end-to-end tests run against Pebble with external account
+binding and DNS-01 through pebble-challtestsrv (both images are
+distroless, so the endpoint certificate and the EAB config come from
+the repo: `testdata/pebble-tls-*` and `pebble-config-eab.json`):
+
+```sh
+docker compose --profile acme-test up -d pebble challtestsrv
+docker compose run --rm \
+  -e PEBBLE_URL=https://pebble:14000/dir \
+  -e CHALLTESTSRV_URL=http://challtestsrv:8055 \
+  -e ACME_CA_BUNDLE=/app/testdata/pebble-tls-cert.pem \
+  test go test ./internal/acme/ -run TestPebble -count=1 -v
+docker compose --profile acme-test down   # stop them afterwards
+```
+
+Without `PEBBLE_URL`/`CHALLTESTSRV_URL` set, the tests skip (the
+TEST_DATABASE_URL pattern). CI runs Pebble on the host network and the
+tests execute there too.
+
 ## Milestones
 
 | Milestone | Scope                                    | Status |
@@ -86,6 +132,7 @@ memory at once).
 | M3        | SNI relay on :8443 + local CA issuer (certificate signing to ready) + HTTP_MODE=redirect | done |
 | M4        | Rate limits, backpressure budgets, idle/half-close timeouts | done |
 | M5        | End-to-end smoke with official CLI in container + full English README | done |
+| M6        | Standard ACME issuance (RFC 8555): client, DNS providers, durable jobs, Pebble end-to-end tests | done |
 
 ## Commits
 

@@ -7,14 +7,38 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
-    container:
-      image: golang:1.27-alpine
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27'
+      # Pebble and challtestsrv on the host network: the ACME
+      # end-to-end tests run for real (they are gated on PEBBLE_URL /
+      # CHALLTESTSRV_URL and skip when the services are absent).
+      - name: Start Pebble and challtestsrv
+        run: |
+          docker run -d --name challtestsrv --network host \
+            ghcr.io/letsencrypt/pebble-challtestsrv:latest \
+            -dnsserver 127.0.0.1:8053 -management 127.0.0.1:8055 \
+            -http01 "" -https01 "" -tlsalpn01 "" -doh ""
+          docker run -d --name pebble --network host \
+            -v "$PWD/pebble-config-eab.json:/pebble-config-eab.json:ro" \
+            -v "$PWD/testdata/pebble-tls-cert.pem:/certs/pebble-tls-cert.pem:ro" \
+            -v "$PWD/testdata/pebble-tls-key.pem:/certs/pebble-tls-key.pem:ro" \
+            ghcr.io/letsencrypt/pebble:latest \
+            -config /pebble-config-eab.json -dnsserver 127.0.0.1:8053
+          for i in $(seq 1 30); do
+            curl -skf https://localhost:14000/dir >/dev/null 2>&1 && break
+            sleep 1
+          done
       - name: Vet
         run: go vet ./...
       - name: Test
-        run: go test ./...
+        env:
+          PEBBLE_URL: https://localhost:14000/dir
+          CHALLTESTSRV_URL: http://localhost:8055
+          ACME_CA_BUNDLE: ${{ github.workspace }}/testdata/pebble-tls-cert.pem
+        run: go test ./... -count=1 -timeout 600s
 
   docker:
     runs-on: ubuntu-latest
