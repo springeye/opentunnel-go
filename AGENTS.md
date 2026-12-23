@@ -1,0 +1,70 @@
+# AGENTS.md
+
+Instructions for coding agents working on **opentunnel-go**.
+
+## Project overview
+
+opentunnel-go is a single-binary Go reimplementation of the
+[anomalyco/opentunnel](https://github.com/anomalyco/opentunnel) blind-TLS
+tunnel server (originally Rust). Differences from upstream: SQLite instead of
+MySQL, Docker-based deployment, and full interop with the official client.
+The protocol source of truth is the upstream `docs/protocol.md`.
+
+## Stack
+
+- Go 1.27, stdlib only (no testify; tests use plain `testing`).
+- SQLite via `modernc.org/sqlite` (pure Go, CGO disabled).
+- Docker multi-stage builds; all Go tooling runs in containers.
+
+## Container-only development convention
+
+The host has **no Go toolchain**. Never run `go` on the host; everything goes
+through Docker:
+
+```sh
+docker compose run --rm test go test ./...   # tests
+docker compose run --rm test go vet ./...    # vet
+docker build -t opentunnel-go:dev .  # build image
+docker compose up -d server                  # run
+docker compose down                          # stop
+docker compose --profile debug up -d debug   # delve on :2345
+```
+
+If `task` (go-task) is installed on the host, the same commands are:
+`task test / vet / build / up / down / logs / debug`.
+
+Install go-task if missing: `scoop install go-task` or `winget install Task.Task`.
+
+### Network / proxy notes
+
+- Host internet access requires a proxy: `HTTP_PROXY`/`HTTPS_PROXY` =
+  `http://127.0.0.1:8888`.
+- Container network: `docker pull` works directly (via registry mirror).
+  The `test` service reaches the Go module proxy directly; if it ever fails,
+  uncomment `HTTPS_PROXY: http://host.docker.internal:8888` in the `test`
+  service environment, and pass `--build-arg HTTP_PROXY=http://host.docker.internal:8888`
+  to `docker build` (the Dockerfiles accept `HTTP_PROXY` build args).
+
+## Configuration
+
+Environment variables (flag equivalents exist, flags win):
+`OPENTUNNEL_DOMAIN` (default `localhost`), `TLS_LISTEN` (`:8443`),
+`HTTP_LISTEN` (`:8080`), `HTTP_MODE` (`serve`; `redirect` planned for M3),
+`LOG_LEVEL` (`info`), `LOG_FORMAT` (`json`|`text`), `DATABASE_FILE`
+(`./data/opentunnel.db`), `ISSUER` (only `local` supported).
+
+## Milestones
+
+| Milestone | Scope                                    | Status |
+|-----------|------------------------------------------|--------|
+| M0        | Skeleton: config, logging, store, /health, Docker, CI | done |
+| M1        | Domain schema, tunnel CRUD, core protocol | todo |
+| M2        | Blind TLS relay (SNI routing)             | todo |
+| M3        | HTTP_MODE=redirect, ACME/issuer options   | todo |
+| M4        | Jobs/cert lifecycle                       | todo |
+| M5        | Full README, polish, release              | todo |
+
+## Commits
+
+- English Conventional Commits (`feat:`, `fix:`, `docs:`, `ci:`, `chore:`, `refactor:`, `test:`).
+- **Never `git push` without explicit user approval.** No remote is configured in M0.
