@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/springeye/opentunnel-go/internal/bridge"
 	"github.com/springeye/opentunnel-go/internal/config"
 	"github.com/springeye/opentunnel-go/internal/httpapi"
 	"github.com/springeye/opentunnel-go/internal/logging"
@@ -56,7 +57,13 @@ func run() error {
 	}
 	defer st.Close()
 
-	api := httpapi.New(st, service.NewService(st, cfg.Domain))
+	tunnels := service.NewService(st, cfg.Domain)
+	bridges := bridge.NewManager(st)
+	bridges.Start()
+	tunnels.SetBridges(bridges)
+
+	api := httpapi.New(st, tunnels)
+	api.SetBridges(bridges)
 	srv := &http.Server{
 		Addr:              cfg.HTTPListen,
 		Handler:           api.Handler(),

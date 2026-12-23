@@ -9,6 +9,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/springeye/opentunnel-go/internal/bridge"
 	"github.com/springeye/opentunnel-go/internal/store"
 	"github.com/springeye/opentunnel-go/internal/tunnel"
 )
@@ -67,9 +68,14 @@ type Created struct {
 
 // Service is the tunnel service.
 type Service struct {
-	store  *store.Store
-	domain string
+	store   *store.Store
+	domain  string
+	bridges *bridge.Manager
 }
+
+// SetBridges wires the bridge manager: DELETE closes the tunnel's
+// live bridges (upstream delete: close 1000 "deleted"), an M1 leftover.
+func (s *Service) SetBridges(m *bridge.Manager) { s.bridges = m }
 
 // NewService creates a service over store, issuing hostnames under
 // domain (lowercased, as upstream does).
@@ -134,8 +140,15 @@ func (s *Service) Remove(ctx context.Context, id, token string) error {
 	}
 	rec.State = tunnel.StateOffline
 	rec.DeletedAt = iso(time.Now())
-	_, err = s.store.SaveTunnel(ctx, rec, revision)
-	return err
+	if _, err = s.store.SaveTunnel(ctx, rec, revision); err != nil {
+		return err
+	}
+	// Close the tunnel's live bridges and release their routes
+	// (upstream delete: finish_channels + close 1000 "deleted").
+	if s.bridges != nil {
+		s.bridges.CloseTunnel(id)
+	}
+	return nil
 }
 
 // BindCertificate binds a CSR to a tunnel: validates, then stores the

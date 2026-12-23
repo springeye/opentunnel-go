@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/springeye/opentunnel-go/internal/bridge"
 	"github.com/springeye/opentunnel-go/internal/service"
 	"github.com/springeye/opentunnel-go/internal/store"
 	"github.com/springeye/opentunnel-go/internal/tunnel"
@@ -24,6 +25,7 @@ const maxBody = 1024 * 1024
 type API struct {
 	store   *store.Store
 	tunnels *service.Service
+	bridges *bridge.Manager
 }
 
 // New creates the API backed by the given store and tunnel service.
@@ -31,10 +33,13 @@ func New(st *store.Store, tunnels *service.Service) *API {
 	return &API{store: st, tunnels: tunnels}
 }
 
+// SetBridges wires the bridge manager, enabling the
+// GET /api/tunnel/:id/connect WebSocket route (M2).
+func (a *API) SetBridges(m *bridge.Manager) { a.bridges = m }
+
 // Handler returns the root http.Handler with all routes registered.
-// The /api/tunnel/:id/connect bridge route is intentionally not
-// registered in M1: requests to it fall through to the 404 handler
-// until the bridge WebSocket lands in M2.
+// Without a bridge manager (M1) requests to the connect route fall
+// through to the 404 handler.
 func (a *API) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", a.handleHealth)
@@ -43,6 +48,9 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/tunnel/{id}", a.handleRemove)
 	mux.HandleFunc("POST /api/tunnel/{id}/certificate", a.handleBind)
 	mux.HandleFunc("GET /api/tunnel/{id}/certificate", a.handleCertificate)
+	if a.bridges != nil {
+		mux.HandleFunc("GET /api/tunnel/{id}/connect", a.bridges.UpgradeHandler())
+	}
 	return mux
 }
 
