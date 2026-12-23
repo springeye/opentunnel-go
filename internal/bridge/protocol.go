@@ -73,6 +73,14 @@ const (
 	// routing's tunnel cap).
 	MaxTunnelConns = 1024
 
+	// MaxPayloadSize-aligned defaults for the timeouts (upstream
+	// net.rs Timeouts::default: 15 minutes idle, 60 s half-close).
+	// BUFFERED_BYTES_LIMIT (bridge.rs uses it as the machine-wide
+	// semaphore; config.rs clamps it to at least 1 MiB).
+	DefaultIdleTimeout      = 15 * time.Minute
+	DefaultHalfCloseTimeout = time.Minute
+	BufferedBytesLimit      = 256 * 1024 * 1024
+
 	// Messages queued for one bridge's socket (bridge.rs OUTBOUND_QUEUE).
 	OutboundQueue = 256
 	// A bridge whose socket accepts nothing for this long is closed
@@ -82,13 +90,31 @@ const (
 	// client never answers it in this long (bridge.rs close()).
 	CloseGrace = 5 * time.Second
 
-	// Bytes from visitors one connection may have waiting for its
-	// bridge socket (bridge.rs CHANNEL_BUDGET). M4 replaces this
-	// skeleton with the upstream budget matrix (512 KiB per connection,
-	// 4 MiB per bridge, 5 s frame wait, slow-visitor reset rules).
+	// Bytes from the client one public connection may have waiting
+	// for its visitor (bridge.rs CHANNEL_BUDGET). Over it the bridge
+	// reader waits for visitors to take data.
 	ChannelBudget = 512 * 1024
-	// A visitor enqueue that waits this long is reset (bridge.rs STALL).
+	// Bytes from the client all of one bridge's connections may have
+	// waiting for their visitors (bridge.rs BRIDGE_BUDGET).
+	BridgeBudget = 4 * 1024 * 1024
+	// Bytes from visitors one bridge may have waiting for its socket;
+	// visitor reads wait beyond it (bridge.rs OUTBOUND_BUDGET).
+	OutboundBudget = 1024 * 1024
+	// The longest the bridge reader waits for visitors to take data
+	// before it resets those that took nothing (bridge.rs STALL).
 	StallTimeout = 5 * time.Second
+	// While the reader waits, how often it checks whether the client
+	// heard from the server lately (bridge.rs KEEPALIVE_CHECK).
+	KeepaliveCheck = time.Second
+	// A visitor that acknowledged this many bytes since the last
+	// check is reading, however slowly its writes complete
+	// (bridge.rs PROGRESS; the chunks the write pump splits into).
+	Progress = 64 * 1024
+	// The per-connection visitor queues are byte-budgeted, so they
+	// need no message bound; this many messages just avoids slice
+	// growth (upstream uses an unbounded message channel bounded in
+	// bytes by the held permits).
+	ChannelQueue = 64
 )
 
 // Attach error codes, upstream bridge-protocol.ts BridgeErrorCode and

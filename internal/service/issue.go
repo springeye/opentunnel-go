@@ -237,7 +237,13 @@ func (s *Service) issue(ctx context.Context, id, certificateID string, identifie
 		return // superseded
 	}
 	// Schedule the next renewal at the new certificate's expiry.
+	// Upstream also floors the alarm at "now" (service.rs
+	// renew_at.max(now + MINUTE_MS)) so a short validity can never
+	// spin the renewal loop.
 	at := renewAt(id, issued.Expiry)
+	if min := time.Now().Add(time.Minute); at.Before(min) {
+		at = min
+	}
 	if err := s.store.SetAlarm(ctx, id, at.UnixMilli()); err != nil {
 		slog.Error("setting the renewal alarm failed", "tunnel", id, "err", err)
 	}

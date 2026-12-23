@@ -3,11 +3,14 @@
 package bridge
 
 import (
+	"net"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/gorilla/websocket"
+
+	"github.com/springeye/opentunnel-go/internal/netutil"
 )
 
 // UpgradeHandler returns the handler for the bridge connect route: it
@@ -33,6 +36,11 @@ func (m *Manager) UpgradeHandler() http.HandlerFunc {
 		if err != nil {
 			// The upgrade already wrote the error response.
 			return
+		}
+		// Keepalive and no Nagle on the bridge socket too (upstream
+		// tunes every accepted socket).
+		if tcp, ok := conn.UnderlyingConn().(*net.TCPConn); ok {
+			netutil.Tune(tcp)
 		}
 		m.Serve(id, conn)
 	}

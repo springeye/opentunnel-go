@@ -25,6 +25,15 @@ import (
 // metaKey is the store key holding the CA (upstream meta key "test_ca").
 const metaKey = "test_ca"
 
+// MinValidityDays is the floor for LOCAL_CA_VALIDITY_DAYS. Renewals
+// are scheduled RenewBefore (30 days) before expiry, spread over one
+// more day; a validity at or below that makes renewAt land in the
+// past (or immediately after each renewal), so every scan would renew
+// again in a loop. Upstream avoids the same bug with
+// `renew_at.max(now + spread)` at scheduling time; clamping the
+// validity keeps the alarm comfortably in the future instead.
+const MinValidityDays = 45
+
 // Issued is one signed certificate: the leaf PEM, the chain without
 // the leaf (upstream acme.rs chain_from_pem: pems[1..]), and the
 // leaf's expiry.
@@ -47,6 +56,12 @@ type LocalCa struct {
 // LoadLocalCA loads the CA from the store, creating it on first use
 // (upstream LocalCa::load; a swap_meta race is impossible here: one
 // process owns the database).
+// LoadLocalCA loads the CA from the store, creating it on first use
+// (upstream LocalCa::load; a swap_meta race is impossible here: one
+// process owns the database). Validity floors are the config's job
+// (see config clampLocalCAValidity) and the alarm-time floor in
+// issue.go; tests drive renewals with short validities past this
+// path.
 func LoadLocalCA(ctx context.Context, st *store.Store, validityDays int) (*LocalCa, error) {
 	stored, found, err := st.GetMeta(ctx, metaKey)
 	if err != nil {

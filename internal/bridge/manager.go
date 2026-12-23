@@ -65,6 +65,20 @@ type Manager struct {
 	AttachTimeout time.Duration
 	StaleAfter    time.Duration
 	SweepInterval time.Duration
+	// Stall is the longest the bridge reader waits for visitors to
+	// take data before it resets those that took nothing (bridge.rs
+	// STALL); KeepaliveCheck how often it tops the client up with a
+	// ping while waiting.
+	Stall          time.Duration
+	KeepaliveCheck time.Duration
+	// IdleTimeout / HalfCloseTimeout bound how long a carried
+	// connection may go without traffic (net.rs Timeouts; config
+	// CONNECTION_IDLE_TIMEOUT_MS / HALF_CLOSE_TIMEOUT_MS).
+	IdleTimeout      time.Duration
+	HalfCloseTimeout time.Duration
+	// Buffered is the machine's budget of connection data held in
+	// memory at once, both directions (BUFFERED_BYTES_LIMIT).
+	Buffered *budget
 
 	// lastConnectedInterval caps how often an attach writes
 	// lastConnectedAt (upstream LAST_CONNECTED_INTERVAL_MS).
@@ -80,6 +94,19 @@ func NewManager(st *store.Store) *Manager {
 		StaleAfter:            time.Duration(StaleBridgeMS) * time.Millisecond,
 		SweepInterval:         time.Second,
 		lastConnectedInterval: time.Hour,
+		Stall:                 StallTimeout,
+		KeepaliveCheck:        KeepaliveCheck,
+		IdleTimeout:           DefaultIdleTimeout,
+		HalfCloseTimeout:      DefaultHalfCloseTimeout,
+		Buffered:              newBudget(BufferedBytesLimit),
+	}
+}
+
+// SetBufferedLimit overrides the machine's buffered-bytes budget
+// (from config BUFFERED_BYTES_LIMIT; 0 keeps the default).
+func (m *Manager) SetBufferedLimit(n int) {
+	if n > 0 {
+		m.Buffered = newBudget(n)
 	}
 }
 
@@ -403,5 +430,6 @@ func (m *Manager) RegisterVisitor(tunnelID, route, sni, peer, alpn string, visit
 	}
 	go ch.readPump()
 	go ch.writePump()
+	go ch.watchTimeouts()
 	return connID, nil
 }

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/springeye/opentunnel-go/internal/bridge"
+	"github.com/springeye/opentunnel-go/internal/netutil"
 	"github.com/springeye/opentunnel-go/internal/sni"
 	"github.com/springeye/opentunnel-go/internal/tunnel"
 )
@@ -285,6 +286,11 @@ func (s *Server) Close() {
 
 // handle dispatches one accepted TCP connection by its SNI.
 func (s *Server) handle(conn net.Conn) {
+	// Keepalive and no Nagle on every public connection (upstream
+	// net::tune on accept).
+	if tcp, ok := conn.(*net.TCPConn); ok {
+		netutil.Tune(tcp)
+	}
 	accepted, err := Accept(conn)
 	if err != nil {
 		s.log.Debug("public connection rejected", "err", err)
@@ -343,7 +349,7 @@ func (s *Server) routeVisitor(accepted *Accepted) {
 		return
 	}
 	if tcp, ok := conn.(*net.TCPConn); ok {
-		_ = tcp.SetNoDelay(true)
+		netutil.LimitUnsent(tcp)
 	}
 	visitor := &prefixConn{Conn: conn, prefix: accepted.Initial}
 	if _, err := s.bridges.RegisterVisitor(id, route, accepted.SNI, accepted.Peer, accepted.ALPN, visitor); err != nil {

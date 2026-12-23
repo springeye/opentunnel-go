@@ -5,6 +5,7 @@ package bridge
 import (
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -35,6 +36,9 @@ type outMessage struct {
 	data   []byte
 	code   int
 	reason string
+	// held is the visitor→bridge byte share the writer releases once
+	// the message hit the socket (see channel.sendFrames).
+	held int
 }
 
 // session is one bridge connection, from the upgrade to the close.
@@ -53,6 +57,18 @@ type session struct {
 	// seenAt is the last time the client said anything (upstream
 	// bridge.seen_at, touched on text and binary messages).
 	seenAt atomic.Int64
+	// sentAt is the last time the server wrote anything (upstream
+	// bridge.sent_at): the reader's stall wait tops the client up
+	// with a ping when it heard nothing for a heartbeat.
+	sentAt atomic.Int64
+
+	// inboundBudget is the bridge's share of client data waiting for
+	// its visitors (bridge.rs BRIDGE_BUDGET, 4 MiB); outboundBudget
+	// the share of visitor data waiting for this bridge's socket
+	// (OUTBOUND_BUDGET, 1 MiB). The machine's total is the manager's
+	// Buffered budget (BUFFERED_BYTES_LIMIT, 256 MiB).
+	inboundBudget  *budget
+	outboundBudget *budget
 
 	mu        sync.Mutex
 	attached  bool
@@ -69,12 +85,14 @@ type session struct {
 
 func newSession(m *Manager, tunnelID string, conn sessionConn) *session {
 	return &session{
-		m:        m,
-		tunnelID: tunnelID,
-		conn:     conn,
-		send:     make(chan outMessage, OutboundQueue),
-		quit:     make(chan struct{}),
-		channels: make(map[uint32]*channel),
+		m:              m,
+		tunnelID:       tunnelID,
+		conn:           conn,
+		send:           make(chan outMessage, OutboundQueue),
+		quit:           make(chan struct{}),
+		inboundBudget:  newBudget(BridgeBudget),
+		outboundBudget: newBudget(OutboundBudget),
+		channels:       make(map[uint32]*channel),
 	}
 }
 
@@ -121,17 +139,14 @@ func (s *session) enqueue(msg outMessage) bool {
 	}
 }
 
-// enqueueStall blocks until the queue takes the message, the client
-// answers within WriteTimeout, or the session ends.
-func (s *session) enqueueStall(msg outMessage) bool {
-	timer := time.NewTimer(WriteTimeout)
-	defer timer.Stop()
+// enqueueHeld queues a message carrying a budget share; false when
+// the session is over and the queue will never take it. Control
+// messages go through enqueue (dropped when the queue is full, as
+// upstream try_send does).
+func (s *session) enqueueHeld(msg outMessage) bool {
 	select {
 	case s.send <- msg:
 		return true
-	case <-timer.C:
-		s.close(1011, "write timeout")
-		return false
 	case <-s.quit:
 		return false
 	}
@@ -203,12 +218,19 @@ func (s *session) write(msg outMessage) bool {
 		err = s.conn.WriteMessage(8, // websocket.CloseMessage
 			websocket.FormatCloseMessage(msg.code, msg.reason))
 	}
-	if err != nil {
-		// Unblock the reader so the session ends.
-		s.conn.Close()
-		return false
+	if msg.held > 0 {
+		// The bridge socket took the bytes (or never will): either
+		// way the budget share is spent here.
+		s.outboundBudget.release(msg.held)
+		s.m.Buffered.release(msg.held)
 	}
-	return true
+	if err == nil {
+		s.sentAt.Store(time.Now().UnixMilli())
+		return true
+	}
+	// Unblock the reader so the session ends.
+	s.conn.Close()
+	return false
 }
 
 func (s *session) closeFields() (int, string) {
@@ -223,6 +245,7 @@ func (s *session) run() {
 	go s.writeLoop()
 	s.conn.SetReadLimit(MaxMessage)
 	s.touch()
+	s.sentAt.Store(time.Now().UnixMilli())
 
 	// The attach deadline fires independently of reads: a client that
 	// sends nothing must still be closed (bridge.rs pins the deadline
@@ -383,7 +406,14 @@ func (s *session) handleAttach(kind string, fields map[string]json.RawMessage, a
 	*attached = true
 }
 
-// data routes one binary frame to its channel (upstream data()).
+// data routes one binary frame to its channel (upstream data() +
+// hold_inbound): the payload's bytes take a share of the connection's
+// (512 KiB), the bridge's (4 MiB) and the machine's (256 MiB) budget
+// before they are queued for the visitor. Over budget the bridge
+// reader waits — the client's socket backs up — but never longer than
+// one stall: then it resets every connection of the bridge whose
+// visitor took nothing in that time, and this one if its data still
+// does not fit.
 func (s *session) data(frame []byte) {
 	conn, payload, ok := ParseFrame(frame)
 	if !ok {
@@ -392,18 +422,134 @@ func (s *session) data(frame []byte) {
 	s.mu.Lock()
 	ch := s.channels[conn]
 	s.mu.Unlock()
-	if ch != nil {
-		ch.deliver(payload)
+	if ch == nil || ch.isDone() {
+		return
 	}
+	held := &heldBytes{ch: ch, sess: s}
+	if s.holdInbound(ch, len(payload), held) {
+		if !ch.push(payload) {
+			// The channel ended while we held: nothing will take the
+			// bytes; give the budgets back.
+			held.giveAll()
+		}
+	}
+}
+
+// holdInbound takes the budget share for len bytes of client data.
+// While waiting it pings the client when it has heard nothing from
+// the server for a heartbeat (upstream keep_alive: the client's pongs
+// wait behind its data, so only the server can keep it alive).
+func (s *session) holdInbound(ch *channel, n int, held *heldBytes) bool {
+	if ch.visitorWaiting() {
+		// Data is already waiting for this visitor: the wait started
+		// then (upstream sets drained_at when the budget first
+		// empties, not per frame).
+	} else {
+		ch.drainedAt.Store(time.Now().UnixMilli())
+	}
+	if s.tryHoldInbound(ch, n, held) {
+		return true
+	}
+	stall := s.m.Stall
+	deadline := time.After(stall)
+	keepalive := time.NewTicker(s.m.KeepaliveCheck)
+	defer keepalive.Stop()
+	for {
+		select {
+		case <-deadline:
+			// Upstream metrics bridge_backpressure_total{stall}; the
+			// log stands in for it here (prometheus can come with v2).
+			slog.Info("bridge reader stalled on a slow visitor",
+				"tunnel", s.tunnelID, "conn", ch.conn)
+			s.resetStalled()
+			s.mu.Lock()
+			gone := s.channels[ch.conn] != ch
+			s.mu.Unlock()
+			if gone {
+				return false
+			}
+			if s.tryHoldInbound(ch, n, held) {
+				return true
+			}
+			// This visitor is too slow to wait for (upstream reset).
+			slog.Info("visitor reset for backpressure",
+				"tunnel", s.tunnelID, "conn", ch.conn)
+			s.resetChannel(ch)
+			return false
+		case <-keepalive.C:
+			s.keepAlive()
+		case <-s.quit:
+			held.giveAll()
+			return false
+		}
+	}
+}
+
+// tryHoldInbound takes the connection, bridge and machine shares at
+// once, or nothing (upstream hold_inbound's try_hold).
+func (s *session) tryHoldInbound(ch *channel, n int, held *heldBytes) bool {
+	if !ch.takeLocal(n) {
+		return false
+	}
+	if !s.inboundBudget.tryAcquire(n) {
+		ch.giveLocal(n)
+		return false
+	}
+	if !s.m.Buffered.tryAcquire(n) {
+		s.inboundBudget.release(n)
+		ch.giveLocal(n)
+		return false
+	}
+	held.local = n
+	held.shared = n
+	return true
+}
+
+// keepAlive sends the client a ping when it has heard nothing from
+// the server for a heartbeat (upstream keep_alive).
+func (s *session) keepAlive() {
+	now := time.Now().UnixMilli()
+	if now-s.sentAt.Load() < int64(HeartbeatMS) {
+		return
+	}
+	s.sentAt.Store(now)
+	s.enqueueMessage(pingMessage{Type: "ping", TimeSent: uint64(now)}.json())
+}
+
+// resetStalled resets every connection whose visitor has data waiting
+// and took none for the stall (upstream reset_stalled): stalled
+// visitors go together after one wait, whatever their number.
+func (s *session) resetStalled() {
+	stallMS := s.m.Stall.Milliseconds()
+	var stalled []*channel
+	s.mu.Lock()
+	for _, ch := range s.channels {
+		if ch.waiting(stallMS) {
+			stalled = append(stalled, ch)
+		}
+	}
+	s.mu.Unlock()
+	for _, ch := range stalled {
+		slog.Info("visitor reset for stalling", "tunnel", s.tunnelID, "conn", ch.conn)
+		s.resetChannel(ch)
+	}
+}
+
+// resetChannel resets one connection whose visitor does not keep up
+// (upstream bridge.rs reset).
+func (s *session) resetChannel(ch *channel) {
+	ch.abort()
+	s.removeChannel(ch.conn, ch)
+	s.enqueueMessage(resetMessage{Type: "reset", Conn: ch.conn, Code: CodeClientIOError}.json())
 }
 
 // clientEnd half-closes the connection's visitor side after its
 // queued data (upstream handle_control "end": the end is queued after
-// the data, so the visitor gets everything before the half-close).
+// the data). The channel stays registered until its pumps finish, as
+// upstream route_tunnel keeps it until the whole route ends.
 func (s *session) clientEnd(conn uint32) {
 	s.mu.Lock()
 	ch := s.channels[conn]
-	delete(s.channels, conn)
 	s.mu.Unlock()
 	if ch != nil {
 		ch.end()
@@ -411,14 +557,15 @@ func (s *session) clientEnd(conn uint32) {
 }
 
 // clientReset aborts the connection's visitor (upstream
-// handle_control "reset").
+// handle_control "reset" + route_tunnel's abort path: both sockets
+// drop, no reset goes back to the client that asked for it).
 func (s *session) clientReset(conn uint32) {
 	s.mu.Lock()
 	ch := s.channels[conn]
-	delete(s.channels, conn)
 	s.mu.Unlock()
 	if ch != nil {
 		ch.abort()
+		s.removeChannel(conn, ch)
 	}
 }
 

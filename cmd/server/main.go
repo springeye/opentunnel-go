@@ -26,6 +26,7 @@ import (
 	"github.com/springeye/opentunnel-go/internal/cert"
 	"github.com/springeye/opentunnel-go/internal/config"
 	"github.com/springeye/opentunnel-go/internal/httpapi"
+	"github.com/springeye/opentunnel-go/internal/limits"
 	"github.com/springeye/opentunnel-go/internal/logging"
 	"github.com/springeye/opentunnel-go/internal/relay"
 	"github.com/springeye/opentunnel-go/internal/service"
@@ -90,12 +91,30 @@ func run() error {
 	tunnels.SetIssuer(ca)
 	tunnels.StartRenewalScan(ctx)
 	bridges := bridge.NewManager(st)
+	bridges.SetBufferedLimit(cfg.BufferedBytesLimit)
+	bridges.IdleTimeout = time.Duration(cfg.ConnectionIdleTimeoutMS) * time.Millisecond
+	bridges.HalfCloseTimeout = time.Duration(cfg.HalfCloseTimeoutMS) * time.Millisecond
 	bridges.OnAttached = tunnels.AfterAttach
 	bridges.Start()
 	tunnels.SetBridges(bridges)
 
+	// Rate limits (M4): create per client address, new certificates
+	// per tunnel, and the issuance backlog, all in the rate_limits
+	// table (pruned every five minutes).
+	proxies, err := limits.ParseTrustedProxies(cfg.TrustedProxyRanges)
+	if err != nil {
+		return err
+	}
+	limiter := limits.New(st, proxies,
+		int64(cfg.CreateRatePerHour), int64(cfg.CreateRateBurst),
+		int64(cfg.IssuanceRatePerDay), int64(cfg.IssuanceRateBurst),
+		int64(cfg.IssuanceBacklogLimit))
+	limiter.Start(ctx)
+	tunnels.SetLimits(limiter)
+
 	api := httpapi.New(st, tunnels)
 	api.SetBridges(bridges)
+	api.SetLimits(limiter)
 
 	// The API domain's certificate: explicit files win, otherwise the
 	// local CA signs a key generated at startup (upstream serves the

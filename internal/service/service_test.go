@@ -168,8 +168,8 @@ func TestRevisionConflictAndMigrationIdempotency(t *testing.T) {
 	}
 	defer st2.Close()
 	version, err := st2.Version(context.Background())
-	if err != nil || version != 2 {
-		t.Fatalf("schema version = %d, %v; want 2", version, err)
+	if err != nil || version != 3 {
+		t.Fatalf("schema version = %d, %v; want 3", version, err)
 	}
 	info, err := NewService(st2, "test").Info(context.Background(), created.Info.ID, created.Token)
 	if err != nil || info.ID != created.Info.ID {
