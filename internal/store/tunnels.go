@@ -1,0 +1,122 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+
+	"github.com/springeye/opentunnel-go/internal/tunnel"
+)
+
+// ErrConflict is returned when a write loses the optimistic-lock race:
+// another writer changed the row's revision since it was read.
+var ErrConflict = errors.New("record conflict")
+
+// migrateV2 adds the tunnels table, shaped after the upstream MySQL
+// schema (crates/opentunnel-server/src/store.rs SCHEMA):
+// the record is stored as JSON text exactly as serialized (a JSON
+// column type would reorder keys), revision is the optimistic lock,
+// and deleted/issuing are derived columns for queries.
+// alarm_at (the renewal alarm, Unix ms) is created for schema parity
+// with upstream but not used yet: renewals and the job runner arrive
+// with M3/M4.
+func migrateV2(ctx context.Context, tx *sql.Tx) error {
+	_, err := tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS tunnels (
+		id         TEXT PRIMARY KEY,
+		record     TEXT NOT NULL,
+		revision   INTEGER NOT NULL,
+		deleted    INTEGER NOT NULL DEFAULT 0,
+		issuing    INTEGER NOT NULL DEFAULT 0,
+		alarm_at   INTEGER NULL,
+		updated_at INTEGER NOT NULL
+	)`)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx,
+		`CREATE INDEX IF NOT EXISTS tunnels_issuing ON tunnels(issuing, deleted)`)
+	return err
+}
+
+// Loaded is a tunnel row: the record and the revision it was read at.
+type Loaded struct {
+	Record   *tunnel.StoredTunnel
+	Revision uint64
+}
+
+// LoadTunnel reads a tunnel's record and revision. found is false when
+// there is no row (never-created tunnels; deleted rows stay).
+func (s *Store) LoadTunnel(ctx context.Context, id string) (Loaded, bool, error) {
+	var (
+		record   string
+		revision uint64
+	)
+	err := s.db.QueryRowContext(ctx,
+		`SELECT record, revision FROM tunnels WHERE id = ?`, id,
+	).Scan(&record, &revision)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Loaded{}, false, nil
+	}
+	if err != nil {
+		return Loaded{}, false, fmt.Errorf("load tunnel: %w", err)
+	}
+	rec, err := tunnel.UnmarshalRecord(record)
+	if err != nil {
+		return Loaded{}, false, fmt.Errorf("decode tunnel %s: %w", id, err)
+	}
+	return Loaded{Record: rec, Revision: revision}, true, nil
+}
+
+// SaveTunnel inserts the record (expectRevision 0) or updates the row
+// only if its revision is still the one read, bumping the revision.
+// Returns the row's new revision. A mismatched or taken revision
+// returns ErrConflict.
+func (s *Store) SaveTunnel(ctx context.Context, rec *tunnel.StoredTunnel, expectRevision uint64) (uint64, error) {
+	record, err := tunnel.MarshalRecord(rec)
+	if err != nil {
+		return 0, fmt.Errorf("encode tunnel %s: %w", rec.ID, err)
+	}
+	deleted := 0
+	if rec.IsDeleted() {
+		deleted = 1
+	}
+	issuing := 0
+	if rec.Issuing() {
+		issuing = 1
+	}
+	if expectRevision == 0 {
+		res, err := s.db.ExecContext(ctx,
+			`INSERT INTO tunnels (id, record, revision, deleted, issuing, updated_at)
+			 VALUES (?, ?, 1, ?, ?, unixepoch())
+			 ON CONFLICT(id) DO NOTHING`,
+			rec.ID, record, deleted, issuing)
+		if err != nil {
+			return 0, fmt.Errorf("insert tunnel: %w", err)
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return 0, err
+		}
+		if n == 0 {
+			return 0, ErrConflict
+		}
+		return 1, nil
+	}
+	res, err := s.db.ExecContext(ctx,
+		`UPDATE tunnels SET record = ?, revision = revision + 1, deleted = ?, issuing = ?,
+		   updated_at = unixepoch()
+		 WHERE id = ? AND revision = ?`,
+		record, deleted, issuing, rec.ID, expectRevision)
+	if err != nil {
+		return 0, fmt.Errorf("update tunnel: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, err
+	}
+	if n == 0 {
+		return 0, ErrConflict
+	}
+	return expectRevision + 1, nil
+}

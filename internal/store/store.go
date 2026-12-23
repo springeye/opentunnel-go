@@ -49,6 +49,7 @@ func (s *Store) Ping(ctx context.Context) error {
 // milestones append new entries; existing ones must never change.
 var migrations = []migration{
 	{version: 1, up: migrateV1},
+	{version: 2, up: migrateV2},
 }
 
 type migration struct {

@@ -17,17 +17,17 @@ func openTemp(t *testing.T) (*Store, string) {
 	return s, path
 }
 
-func TestMigrateCreatesV1(t *testing.T) {
+func TestMigrateCreatesLatest(t *testing.T) {
 	s, _ := openTemp(t)
 	ctx := context.Background()
 	v, err := s.Version(ctx)
 	if err != nil {
 		t.Fatalf("Version: %v", err)
 	}
-	if v != 1 {
-		t.Fatalf("version = %d, want 1", v)
+	if v != 2 {
+		t.Fatalf("version = %d, want 2", v)
 	}
-	for _, table := range []string{"schema_migrations", "meta"} {
+	for _, table := range []string{"schema_migrations", "meta", "tunnels"} {
 		var name string
 		err := s.db.QueryRowContext(ctx,
 			`SELECT name FROM sqlite_master WHERE type='table' AND name=?`, table).Scan(&name)
@@ -49,8 +49,8 @@ func TestReopenIdempotent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Version after reopen: %v", err)
 	}
-	if v != 1 {
-		t.Fatalf("version after reopen = %d, want 1", v)
+	if v != 2 {
+		t.Fatalf("version after reopen = %d, want 2", v)
 	}
 }
 

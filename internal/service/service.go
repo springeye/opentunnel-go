@@ -1,0 +1,265 @@
+// Package service implements what one tunnel's Durable Object did in
+// the upstream Worker: create, look up, delete and bind certificates,
+// over the store (crates/opentunnel-server/src/service.rs).
+package service
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"time"
+
+	"github.com/springeye/opentunnel-go/internal/store"
+	"github.com/springeye/opentunnel-go/internal/tunnel"
+)
+
+// Service errors mirroring upstream Bind/Lookup semantics.
+var (
+	ErrNotFound      = errors.New("tunnel not found")
+	ErrUnauthorized  = errors.New("invalid bearer token")
+	ErrNoCertificate = errors.New("certificate not found")
+)
+
+// InvalidRequestError reports a CSR that does not parse.
+type InvalidRequestError struct{ Message string }
+
+func (e *InvalidRequestError) Error() string { return e.Message }
+
+// InvalidHostnameError reports a CSR whose names do not match the
+// tunnel's hostname.
+type InvalidHostnameError struct {
+	Provided string
+	Expected string
+}
+
+func (e *InvalidHostnameError) Error() string {
+	return "CSR hostname does not match tunnel hostname"
+}
+
+// InProgressError reports a certificate issuance already running for
+// the tunnel.
+type InProgressError struct{}
+
+func (e *InProgressError) Error() string {
+	return "Certificate issuance is already in progress"
+}
+
+// HostnameUnavailableError reports a created ID already taken by a
+// live tunnel (practically never with random slugs).
+type HostnameUnavailableError struct{ Name string }
+
+func (e *HostnameUnavailableError) Error() string {
+	return "Hostname is unavailable"
+}
+
+// iso formats a time exactly as upstream clock::iso: RFC 3339 with
+// millisecond precision and a Z suffix.
+func iso(t time.Time) string {
+	return t.UTC().Format("2006-01-02T15:04:05.000Z")
+}
+
+// Created is the POST /api/tunnel response: the tunnel and its token.
+// The token is shown only this once; only its hash is stored.
+type Created struct {
+	Info  tunnel.TunnelInfo
+	Token string
+}
+
+// Service is the tunnel service.
+type Service struct {
+	store  *store.Store
+	domain string
+}
+
+// NewService creates a service over store, issuing hostnames under
+// domain (lowercased, as upstream does).
+func NewService(st *store.Store, domain string) *Service {
+	return &Service{store: st, domain: lowerASCII(domain)}
+}
+
+// Create makes a tunnel with a random ID and token.
+func (s *Service) Create(ctx context.Context) (*Created, error) {
+	id, err := tunnel.Slug()
+	if err != nil {
+		return nil, err
+	}
+	token, err := tunnel.Token()
+	if err != nil {
+		return nil, err
+	}
+	rec := &tunnel.StoredTunnel{
+		Version:   1,
+		ID:        id,
+		Hostname:  tunnel.HostnameFor(id, s.domain),
+		State:     tunnel.StateOffline,
+		TokenHash: tunnel.HashToken(token),
+		CreatedAt: iso(time.Now()),
+	}
+	if _, err := s.store.SaveTunnel(ctx, rec, 0); err != nil {
+		if errors.Is(err, store.ErrConflict) {
+			return nil, &HostnameUnavailableError{Name: id}
+		}
+		return nil, err
+	}
+	return &Created{Info: view(rec), Token: token}, nil
+}
+
+// Info returns a tunnel's view after checking the bearer token.
+func (s *Service) Info(ctx context.Context, id, token string) (tunnel.TunnelInfo, error) {
+	rec, _, err := s.loadLive(ctx, id, token)
+	if err != nil {
+		return tunnel.TunnelInfo{}, err
+	}
+	return view(rec), nil
+}
+
+// Certificate returns a tunnel's certificate info after checking the
+// bearer token. ErrNoCertificate when none is bound yet.
+func (s *Service) Certificate(ctx context.Context, id, token string) (tunnel.CertificateInfo, error) {
+	rec, _, err := s.loadLive(ctx, id, token)
+	if err != nil {
+		return tunnel.CertificateInfo{}, err
+	}
+	if rec.Certificate == nil {
+		return tunnel.CertificateInfo{}, ErrNoCertificate
+	}
+	return *rec.Certificate, nil
+}
+
+// Remove soft-deletes a tunnel after checking the bearer token.
+func (s *Service) Remove(ctx context.Context, id, token string) error {
+	rec, revision, err := s.loadLive(ctx, id, token)
+	if err != nil {
+		return err
+	}
+	rec.State = tunnel.StateOffline
+	rec.DeletedAt = iso(time.Now())
+	_, err = s.store.SaveTunnel(ctx, rec, revision)
+	return err
+}
+
+// BindCertificate binds a CSR to a tunnel: validates, then stores the
+// certificate in the `issuing` state. Real issuance (state -> ready)
+// is the local CA's job in M3; M1 stops here, as the task scopes.
+// Binding the CSR the tunnel already has answers with its current
+// certificate, so an interrupted provision can resume.
+func (s *Service) BindCertificate(ctx context.Context, id, token, csr string) (tunnel.CertificateInfo, error) {
+	rec, revision, err := s.loadLive(ctx, id, token)
+	if err != nil {
+		return tunnel.CertificateInfo{}, err
+	}
+	request := tunnel.ParseCSR(csr)
+	if request == nil {
+		return tunnel.CertificateInfo{}, &InvalidRequestError{Message: "Failed to parse CSR"}
+	}
+	if !tunnel.EqualFoldASCII(request.Hostname, rec.Hostname) {
+		return tunnel.CertificateInfo{}, &InvalidHostnameError{
+			Provided: request.Hostname, Expected: rec.Hostname,
+		}
+	}
+	wildcard := "*." + rec.Hostname
+	for _, identifier := range request.Identifiers {
+		if !tunnel.EqualFoldASCII(identifier, rec.Hostname) && !tunnel.EqualFoldASCII(identifier, wildcard) {
+			return tunnel.CertificateInfo{}, &InvalidHostnameError{
+				Provided: joinASCII(request.Identifiers, ","),
+				Expected: rec.Hostname + "," + wildcard,
+			}
+		}
+	}
+	if rec.Certificate != nil && rec.CertificateCSR == csr {
+		// A resumed provision: the same CSR answers with its current certificate.
+		return *rec.Certificate, nil
+	}
+	if rec.Certificate != nil &&
+		(rec.Certificate.State.Type == tunnel.CertStateIssuing || rec.Certificate.State.Type == tunnel.CertStateChallenge) {
+		return tunnel.CertificateInfo{}, &InProgressError{}
+	}
+	certificateID, err := newCertificateID()
+	if err != nil {
+		return tunnel.CertificateInfo{}, err
+	}
+	info := tunnel.CertificateInfo{ID: certificateID, State: tunnel.CertificateState{Type: tunnel.CertStateIssuing}}
+	rec.CertificateID = certificateID
+	rec.Certificate = &info
+	rec.CertificateCSR = csr
+	rec.CertificateIdentifiers = request.Identifiers
+	rec.CertificateStartedAt = iso(time.Now())
+	rec.Renewal = nil
+	if _, err := s.store.SaveTunnel(ctx, rec, revision); err != nil {
+		return tunnel.CertificateInfo{}, err
+	}
+	return info, nil
+}
+
+// loadLive reads a live (non-deleted) tunnel and checks its token.
+func (s *Service) loadLive(ctx context.Context, id, token string) (*tunnel.StoredTunnel, uint64, error) {
+	loaded, found, err := s.store.LoadTunnel(ctx, id)
+	if err != nil {
+		return nil, 0, err
+	}
+	rec := loaded.Record
+	if !found || rec.IsDeleted() {
+		return nil, 0, ErrNotFound
+	}
+	if !tunnel.TokenMatches(token, rec.TokenHash) {
+		return nil, 0, ErrUnauthorized
+	}
+	return rec, loaded.Revision, nil
+}
+
+// view is the API's TunnelInfo for a record. Live bridges are the
+// truth in upstream; M1 has no bridges yet, so the stored state (and
+// the record's own online marking from M2) stands.
+func view(rec *tunnel.StoredTunnel) tunnel.TunnelInfo {
+	info := tunnel.TunnelInfo{
+		ID:       rec.ID,
+		Hostname: rec.Hostname,
+		State:    rec.State,
+	}
+	if rec.CertificateID != "" {
+		info.CertificateID = rec.CertificateID
+	}
+	return info
+}
+
+// newCertificateID is `cert_` plus a random version 4 UUID, as
+// upstream crypto::uuid.
+func newCertificateID() (string, error) {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", err
+	}
+	b[6] = (b[6] & 0x0f) | 0x40
+	b[8] = (b[8] & 0x3f) | 0x80
+	const hexDigits = "0123456789abcdef"
+	out := make([]byte, 0, 36)
+	for i, v := range b {
+		if i == 4 || i == 6 || i == 8 || i == 10 {
+			out = append(out, '-')
+		}
+		out = append(out, hexDigits[v>>4], hexDigits[v&0x0f])
+	}
+	return "cert_" + string(out), nil
+}
+
+// joinASCII joins parts with sep, for upstream-style error fields.
+func joinASCII(parts []string, sep string) string {
+	out := ""
+	for i, p := range parts {
+		if i > 0 {
+			out += sep
+		}
+		out += p
+	}
+	return out
+}
+
+func lowerASCII(s string) string {
+	b := []byte(s)
+	for i, c := range b {
+		if 'A' <= c && c <= 'Z' {
+			b[i] = c + 'a' - 'A'
+		}
+	}
+	return string(b)
+}
