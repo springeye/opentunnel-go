@@ -95,9 +95,9 @@ func TestWizardFullFlowWritesConfigFile(t *testing.T) {
 	// Step: provider, credentials, email (the dnspod branch).
 	csrf = wizardCSRF(t, client, srv, "/setup/dns")
 	resp = form(t, srv, "/setup/dns", url.Values{
-		"csrf":         {csrf},
-		"dns_provider": {"dnspod"},
-		"acme_email":   {"ops@example.com"},
+		"csrf":            {csrf},
+		"dns_provider":    {"dnspod"},
+		"acme_email":      {"ops@example.com"},
 		"cred_dnspod_id":  {"id-123456"},
 		"cred_dnspod_key": {"key-123456"},
 	}, client)

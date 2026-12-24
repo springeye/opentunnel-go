@@ -49,8 +49,8 @@ func TestHashPasswordRejectsShort(t *testing.T) {
 
 func TestRoleMatrix(t *testing.T) {
 	cases := []struct {
-		role, cap  string
-		want       bool
+		role, cap string
+		want      bool
 	}{
 		{RoleAdmin, CapUsersManage, true},
 		{RoleAdmin, CapTunnelWrite, true},

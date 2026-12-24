@@ -41,20 +41,20 @@ type FileConfig struct {
 
 	// DNS provider credentials, mirroring the environment variables
 	// one to one.
-	DNSHook               string `json:"dns_hook,omitempty"`
-	CloudflareZoneID      string `json:"cloudflare_zone_id,omitempty"`
-	CloudflareAPIToken    string `json:"cloudflare_api_token,omitempty"`
-	DNSPodID              string `json:"dnspod_id,omitempty"`
-	DNSPodKey             string `json:"dnspod_key,omitempty"`
-	AliyunAccessKeyID     string `json:"aliyun_access_key_id,omitempty"`
-	AliyunAccessKeySecret string `json:"aliyun_access_key_secret,omitempty"`
-	AWSAccessKeyID        string `json:"aws_access_key_id,omitempty"`
-	AWSSecretAccessKey    string `json:"aws_secret_access_key,omitempty"`
-	AWSSessionToken       string `json:"aws_session_token,omitempty"`
+	DNSHook                string `json:"dns_hook,omitempty"`
+	CloudflareZoneID       string `json:"cloudflare_zone_id,omitempty"`
+	CloudflareAPIToken     string `json:"cloudflare_api_token,omitempty"`
+	DNSPodID               string `json:"dnspod_id,omitempty"`
+	DNSPodKey              string `json:"dnspod_key,omitempty"`
+	AliyunAccessKeyID      string `json:"aliyun_access_key_id,omitempty"`
+	AliyunAccessKeySecret  string `json:"aliyun_access_key_secret,omitempty"`
+	AWSAccessKeyID         string `json:"aws_access_key_id,omitempty"`
+	AWSSecretAccessKey     string `json:"aws_secret_access_key,omitempty"`
+	AWSSessionToken        string `json:"aws_session_token,omitempty"`
 	AWSRoute53HostedZoneID string `json:"aws_route53_hosted_zone_id,omitempty"`
-	HuaweiAccessKey       string `json:"huawei_access_key,omitempty"`
-	HuaweiSecretKey       string `json:"huawei_secret_key,omitempty"`
-	HuaweiZoneID          string `json:"huawei_zone_id,omitempty"`
+	HuaweiAccessKey        string `json:"huawei_access_key,omitempty"`
+	HuaweiSecretKey        string `json:"huawei_secret_key,omitempty"`
+	HuaweiZoneID           string `json:"huawei_zone_id,omitempty"`
 
 	// AdminListen, for deployments that enable the console only
 	// through the wizard.
