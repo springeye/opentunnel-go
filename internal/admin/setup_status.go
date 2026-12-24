@@ -3,7 +3,10 @@
 // certificate's issuance state; /setup/status/json serves the same
 // state as JSON for the apply page's polling. The new process clears
 // the marker once the certificate is ready (or the operator signs
-// in), and the pages then 404 like the rest of /setup.
+// in): the JSON and logs endpoints then 404 like the rest of /setup
+// (the front end reads that 404 as completion), while the page itself
+// keeps serving the completion state as long as the certificate is
+// ready, so a manual reload does not hit a bare 404.
 package admin
 
 import (
@@ -64,12 +67,24 @@ func (s *Server) handleSetupStatus(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
+	phase := s.setupPhase(r)
 	if !found || marker != setupMarkerValue {
-		// No pending wizard run (or already finished): like /setup, 404.
+		// The wizard run is over: once the API-domain certificate is
+		// ready the completion page stays up (the apply page's poller
+		// reads the JSON endpoint's 404 as completion, and a manual
+		// reload lands here instead of a bare 404). Without a ready
+		// certificate it is closed like the rest of /setup.
+		if phase.Phase == "ready" {
+			s.render(w, http.StatusOK, "setup_status.html", map[string]any{
+				"Layout": s.base(r, s.tr(r, "setup_status_h"), "/setup/status"),
+				"Phase":  phase.Phase,
+				"Expiry": phase.Expiry,
+			})
+			return
+		}
 		http.NotFound(w, r)
 		return
 	}
-	phase := s.setupPhase(r)
 	s.render(w, http.StatusOK, "setup_status.html", map[string]any{
 		"Layout":  s.base(r, s.tr(r, "setup_status_h"), "/setup/status"),
 		"Phase":   phase.Phase,

@@ -62,6 +62,50 @@ func TestSetupStatusGatedByMarker(t *testing.T) {
 	resp.Body.Close()
 }
 
+// TestSetupStatusDoneMarkerWithReadyCertShowsCompletion: after the
+// wizard finishes (marker cleared) and the certificate is ready, the
+// page is no longer a bare 404 — it renders the completion state with
+// the sign-in link, so a manual reload after apply lands somewhere
+// useful. The JSON and logs endpoints stay 404 (the poller reads
+// that as completion).
+func TestSetupStatusDoneMarkerWithReadyCertShowsCompletion(t *testing.T) {
+	srv, client, st := newTestServer(t)
+	if err := st.SetMeta(t.Context(), setupMarkerKey, "done"); err != nil {
+		t.Fatalf("set marker: %v", err)
+	}
+	if _, err := st.CreateServerCertificate(t.Context(), "localhost", store.ServerCertificate{
+		PrivateKey:  "k",
+		CSR:         "csr",
+		Certificate: "-----BEGIN CERTIFICATE-----",
+		Expiry:      "2027-03-24T00:00:00.000Z",
+	}, time.Now().UnixMilli()); err != nil {
+		t.Fatalf("create server certificate: %v", err)
+	}
+	resp, err := client.Get(srv.URL + "/setup/status")
+	if err != nil {
+		t.Fatalf("GET /setup/status: %v", err)
+	}
+	body := bodyText(resp)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /setup/status = %d, want 200 after completion", resp.StatusCode)
+	}
+	if !strings.Contains(body, `href="/login"`) || !strings.Contains(body, "登录") {
+		t.Fatalf("completion page %q lacks the sign-in link", body)
+	}
+	// The companion endpoints stay closed: the 404 is the front end's
+	// completion signal.
+	for _, path := range []string{"/setup/status/json", "/setup/status/logs"} {
+		resp, err := client.Get(srv.URL + path)
+		if err != nil {
+			t.Fatalf("GET %s: %v", path, err)
+		}
+		if resp.StatusCode != http.StatusNotFound {
+			t.Fatalf("GET %s = %d, want 404", path, resp.StatusCode)
+		}
+		resp.Body.Close()
+	}
+}
+
 // TestSetupStatusLogsGatedAndFiltered covers the progress page's log
 // tail: the same marker gate as the page, only issuance-related lines,
 // and never a credential-bearing one.

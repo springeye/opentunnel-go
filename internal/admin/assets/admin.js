@@ -93,8 +93,9 @@
   });
 
   // --- setup apply progress: poll /setup/status/json every 2s and
-  // move the timeline along; a failed fetch (the restart breaks the
-  // connection) shows a reconnecting note instead of a dead page.
+  // move the timeline along; a network failure or 5xx (the restart
+  // breaks the connection) shows a reconnecting note, while a 404
+  // means the server cleared the marker — the wizard is done.
   var progress = document.getElementById("progress");
   if (progress && window.SETUP_PROGRESS) {
     var phases = ["saved", "restarting", "issuing", "ready"];
@@ -132,9 +133,15 @@
 
     function poll() {
       fetch(window.SETUP_PROGRESS).then(function (r) {
+        // A 404 is the completion signal, not a disconnect: the
+        // server clears the public status marker once the certificate
+        // is ready, and the JSON endpoint (and the page) then 404 by
+        // design. Never treat it as "connection lost".
+        if (r.status === 404) return { phase: "ready", done: true };
         if (!r.ok) throw new Error("status " + r.status);
         return r.json();
       }).then(function (data) {
+        if (!data) return; // polling stopped
         reconnect.hidden = true;
         misses = 0;
         // All issuance work finished and nothing is pending, but the
@@ -143,6 +150,7 @@
         var phase = data.phase;
         if (phase === "issuing" && data.pending <= 0 && data.failed > 0) phase = "failed";
         render(phase, data);
+        if (data.done) return; // completion via cleared marker: stop polling
         if (phase === "issuing" && data.pending > 0) {
           detail.textContent = (T.pending_jobs_n || "%d job(s) pending").replace("%d", data.pending);
         }
