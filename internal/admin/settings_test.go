@@ -115,6 +115,126 @@ func TestSettingsPageRoleGating(t *testing.T) {
 	}
 }
 
+// TestSettingsCertStatusFragment: the status fragment is gated like
+// the settings page itself and reflects the certificate's actual
+// state (none → issuing → ready with the expiry, failed with the
+// cause).
+func TestSettingsCertStatusFragment(t *testing.T) {
+	srv, st, _, _, _ := newSettingsServer(t, nil)
+	ctx := context.Background()
+
+	// Gating: anonymous → login redirect, operator/viewer → 403.
+	anon := anonymousClient(t, srv)
+	resp, err := anon.Get(srv.URL + "/settings/status/fragment")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/login" {
+		t.Fatalf("anon fragment = %d (%s), want 303 /login", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	for _, role := range []string{RoleOperator, RoleViewer} {
+		client := loginAs(t, srv, st, role)
+		resp, err := client.Get(srv.URL + "/settings/status/fragment")
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusForbidden {
+			t.Fatalf("fragment (%s) = %d, want 403", role, resp.StatusCode)
+		}
+	}
+
+	admin := loginAs(t, srv, st, RoleAdmin)
+	get := func() string {
+		t.Helper()
+		resp, err := admin.Get(srv.URL + "/settings/status/fragment")
+		if err != nil {
+			t.Fatal(err)
+		}
+		body := bodyText(resp)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("fragment = %d", resp.StatusCode)
+		}
+		return body
+	}
+
+	// No certificate yet, no job: issuing, and the page itself ships
+	// the block with the polling hook.
+	body := get()
+	if !strings.Contains(body, `data-cert-state="issuing"`) || !strings.Contains(body, zhCatalog["phase_issuing"]) {
+		t.Fatalf("fragment without a certificate = %q, want the issuing state", body)
+	}
+	page, err := admin.Get(srv.URL + "/settings")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pageBody := bodyText(page)
+	page.Body.Close()
+	if !strings.Contains(pageBody, `id="cert-status"`) || !strings.Contains(pageBody, `data-cert-state="issuing"`) {
+		t.Fatalf("settings page %q lacks the certificate status block", pageBody)
+	}
+
+	// A failed server job shows the recorded cause in a red alert.
+	if _, err := st.AddJob(ctx, store.Job{
+		CertificateID: "server_x",
+		Kind:          store.JobServer,
+		Identifiers:   []string{"tunnel.example.com"},
+		CSR:           "csr",
+		CreatedAtMS:   100,
+	}, 100); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.ClaimJob(ctx, "server_x", "worker", 150); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := st.FinishJob(ctx, "server_x", "worker", "failed", "rate limited", 200); !ok || err != nil {
+		t.Fatalf("FinishJob: %v %v", ok, err)
+	}
+	if !strings.Contains(get(), zhCatalog["phase_failed"]) {
+		t.Fatal("fragment does not show the failed state")
+	}
+	if !strings.Contains(get(), "rate limited") {
+		t.Fatal("fragment misses the failure cause")
+	}
+
+	// A stored certificate is the ready terminal state, with expiry.
+	expiry := time.Now().Add(60 * 24 * time.Hour).UTC().Format("2006-01-02T15:04:05.000Z")
+	if _, err := st.CreateServerCertificate(ctx, "tunnel.example.com", store.ServerCertificate{
+		PrivateKey: "key", CSR: "csr", Certificate: "cert", Chain: "chain",
+		Expiry: expiry,
+	}, 300); err != nil {
+		t.Fatal(err)
+	}
+	ready := get()
+	if !strings.Contains(ready, `data-cert-state="ready"`) {
+		t.Fatalf("fragment = %q, want the ready state", ready)
+	}
+	parsed, err := time.Parse("2006-01-02T15:04:05.000Z", expiry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(ready, parsed.Local().Format("2006-01-02 15:04:05")) {
+		t.Fatalf("ready fragment %q misses the expiry", ready)
+	}
+
+	// Without an ACME issuer there is nothing to follow: the none
+	// state.
+	local, stLocal, _, _, _ := newSettingsServer(t, func(o *Options) { o.Issuer = "local" })
+	_ = stLocal
+	localAdmin := loginAs(t, local, stLocal, RoleAdmin)
+	resp, err = localAdmin.Get(local.URL + "/settings/status/fragment")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body = bodyText(resp)
+	resp.Body.Close()
+	if !strings.Contains(body, zhCatalog["cert_none"]) {
+		t.Fatalf("local-issuer fragment %q lacks the none state", body)
+	}
+}
+
 func TestSettingsReissueEnqueuesJobAndIsIdempotent(t *testing.T) {
 	auditRing := withAuditRing(t)
 	srv, st, _, _, _ := newSettingsServer(t, nil)

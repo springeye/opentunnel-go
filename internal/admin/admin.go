@@ -151,6 +151,7 @@ func (s *Server) Handler() http.Handler {
 	// Settings (M11): the config summary, the manual certificate
 	// reissue and the reconfiguration entry; admin only.
 	mux.Handle("GET /settings", s.auth(CapSettings, http.HandlerFunc(s.handleSettings)))
+	mux.Handle("GET /settings/status/fragment", s.auth(CapSettings, http.HandlerFunc(s.handleSettingsCertFragment)))
 	mux.Handle("POST /settings/reissue", s.auth(CapSettings, http.HandlerFunc(s.handleSettingsReissue)))
 	// User management (M9): admin only.
 	mux.Handle("GET /users", s.auth(CapUsersManage, http.HandlerFunc(s.handleUsers)))

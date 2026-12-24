@@ -264,6 +264,32 @@
     }, every);
   }
 
+  // --- settings page: poll the certificate status fragment every 3s
+  // until the certificate reaches its final state (issued and the
+  // expiry is stored) — the reissue button's page reload restarts the
+  // poll, so a fresh reissue is followed without a manual refresh.
+  var certBox = document.getElementById("cert-status");
+  if (certBox && certBox.getAttribute("data-cert-state") !== "ready") {
+    var certTimer = setInterval(function () {
+      var box = document.getElementById("cert-status");
+      if (!box) { clearInterval(certTimer); return; }
+      fetch("/settings/status/fragment").then(function (r) {
+        if (!r.ok) throw new Error("status " + r.status);
+        return r.text();
+      }).then(function (html) {
+        var fresh = document.createElement("div");
+        fresh.innerHTML = html;
+        var next = fresh.firstElementChild;
+        if (!next) return;
+        box.outerHTML = next.outerHTML;
+        if (next.getAttribute("data-cert-state") === "ready") {
+          clearInterval(certTimer);
+          toast(tr("cert_state_ready"), "ok");
+        }
+      }).catch(function () { /* transient; the next tick retries */ });
+    }, 3000);
+  }
+
   // Log viewer: poll /logs/tail?after=<lastSeq> while "follow" is on.
   var logBody = document.getElementById("log-body");
   if (logBody) {

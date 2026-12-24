@@ -17,6 +17,7 @@
   {{end}}
   </tbody>
 </table>
+{{template "settings_cert" .}}
 <form method="post" action="/settings/reissue" data-reissue>
   <input type="hidden" name="csrf" value="{{.CSRF}}">
   {{if .CanReissue}}

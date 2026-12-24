@@ -1,0 +1,16 @@
+{{define "settings_cert"}}<div id="cert-status" class="card-block" data-cert-state="{{.Cert.State}}">
+  <h2>{{call $.Layout.Tr "set_certificate"}}</h2>
+  {{if eq .Cert.State "ready"}}
+  <p><span class="badge ok">{{call $.Layout.Tr "cert_state_ready"}}</span> {{call $.Layout.Tr2 "expiry_on" .Cert.Expiry}}</p>
+  <p class="detail">{{call $.Layout.Tr "status_renew_auto"}}</p>
+  {{else if eq .Cert.State "failed"}}
+  <p><span class="badge state-failed">{{call $.Layout.Tr "phase_failed"}}</span></p>
+  {{if .Cert.LastError}}<p class="alert error">{{call $.Layout.Tr "th_last_error"}}: {{.Cert.LastError}}</p>{{end}}
+  <p class="detail">{{call $.Layout.Tr "failed_restart_hint"}}</p>
+  {{else if eq .Cert.State "issuing"}}
+  <p><span class="badge state-issuing">{{call $.Layout.Tr "phase_issuing"}}</span></p>
+  <p class="detail">{{call $.Layout.Tr "cert_status_follow"}}</p>
+  {{else}}
+  <p><span class="badge dim">{{call $.Layout.Tr "cert_none"}}</span></p>
+  {{end}}
+</div>{{end}}

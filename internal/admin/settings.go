@@ -8,6 +8,7 @@
 package admin
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -22,6 +23,34 @@ type settingsRow struct {
 	// (production/staging, the certificate state).
 	Badge  string
 	IsWarn bool
+}
+
+// certView is the API domain certificate's state as the settings
+// page shows it — and what the status fragment endpoint re-renders:
+// none (no certificate and no ACME), issuing, ready (with the
+// expiry), or failed (with the job's recorded cause).
+type certView struct {
+	State     string // none | issuing | ready | failed
+	Expiry    string
+	LastError string
+}
+
+// certState reads the stored certificate and the server job's state.
+func (s *Server) certState(ctx context.Context) certView {
+	view := certView{State: "none"}
+	if s.issuer != "acme" {
+		// The local CA signs in-process; there is no job to follow.
+		return view
+	}
+	stored, err := s.store.ServerCertificate(ctx, strings.ToLower(s.domain))
+	if err == nil && stored != nil && stored.Certificate != "" {
+		return certView{State: "ready", Expiry: fmtExpiry(stored.Expiry)}
+	}
+	job, err := s.store.LatestServerJob(ctx)
+	if err == nil && job != nil && job.Status == "failed" {
+		return certView{State: "failed", LastError: job.LastError}
+	}
+	return certView{State: "issuing"}
 }
 
 // handleSettings is GET /settings.
@@ -45,25 +74,18 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 		if s.dnsProvider != "" {
 			rows = append(rows, settingsRow{Label: tr("sum_dns"), Value: s.dnsProvider})
 		}
-	} else {
-		rows = append(rows, settingsRow{Label: tr("sum_issuer"), Value: tr("issuer_local_mode")})
 	}
-	// The API domain certificate's stored state.
-	certRow := settingsRow{Label: tr("set_certificate"), Value: tr("cert_none")}
-	if stored, err := s.store.ServerCertificate(r.Context(), strings.ToLower(s.domain)); err == nil && stored != nil && stored.Certificate != "" {
-		certRow = settingsRow{Label: tr("set_certificate"), Value: fmtExpiry(stored.Expiry), Badge: tr("cert_state_ready")}
-	}
-	rows = append(rows, certRow)
-	// Whether the config file was applied at startup.
-	configValue := tr("config_file_off")
-	if s.configLoaded {
-		configValue = tr("config_file_on")
-	}
-	rows = append(rows, settingsRow{Label: tr("set_config_file"), Value: configValue})
+	rows = append(rows, settingsRow{Label: tr("set_config_file"), Value: func() string {
+		if s.configLoaded {
+			return tr("config_file_on")
+		}
+		return tr("config_file_off")
+	}()})
 
 	s.render(w, http.StatusOK, "settings.html", map[string]any{
 		"Layout":         s.baseFor(r, tr("title_settings"), "/settings"),
 		"Rows":           rows,
+		"Cert":           s.certState(r.Context()),
 		"CSRF":           s.session(r).csrf,
 		"CanReissue":     s.reissue != nil && s.issuer == "acme",
 		"ReissueOK":      r.URL.Query().Get("reissue") == "ok",
@@ -79,6 +101,18 @@ func fmtExpiry(iso string) string {
 		return "-"
 	}
 	return fmtTime(iso)
+}
+
+// handleSettingsCertFragment is GET /settings/status/fragment: just
+// the certificate status block, server-rendered like the jobs page's
+// rows — the page's script polls it every 3 s while the certificate
+// is not in its final state (same admin gate as the page itself).
+func (s *Server) handleSettingsCertFragment(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	s.render(w, http.StatusOK, "settings_cert", map[string]any{
+		"Layout": s.baseFor(r, s.tr(r, "title_settings"), "/settings"),
+		"Cert":   s.certState(r.Context()),
+	})
 }
 
 // handleSettingsReissue is POST /settings/reissue: request an
