@@ -11,6 +11,16 @@
   {{else}}
   <p>{{call $.Layout.Tr "status_issuing_msg"}}</p>
   {{end}}
+  {{if ne .Phase "ready"}}
+  <div class="setup-logbox">
+    <div class="setup-log-head">
+      <span>{{call $.Layout.Tr "setup_log_h"}}</span>
+      <label class="setup-log-follow"><input type="checkbox" id="log-follow" checked> {{call $.Layout.Tr "setup_log_follow"}}</label>
+    </div>
+    <pre class="setup-log" id="setup-log" aria-live="polite"></pre>
+    <script>window.SETUP_LOGS = "/setup/status/logs";</script>
+  </div>
+  {{end}}
 </div>
 {{template "foot" .}}
 {{end}}

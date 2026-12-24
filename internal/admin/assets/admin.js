@@ -103,14 +103,15 @@
     var reconnect = document.getElementById("reconnect");
     var misses = 0;
 
-    function render(phase) {
-      var upto = phases.indexOf(phase === "ready" ? "ready" : phase);
+    function render(phase, data) {
+      var failed = phase === "failed";
+      var upto = failed ? 3 : phases.indexOf(phase === "ready" ? "ready" : phase);
       if (phase === "issuing") upto = 2;
       progress.querySelectorAll(".step").forEach(function (li) {
         var at = phases.indexOf(li.dataset.phase);
-        li.classList.remove("done", "current");
+        li.classList.remove("done", "current", "failed");
         if (at < upto) li.classList.add("done");
-        else if (at === upto) li.classList.add("current");
+        else if (at === upto) li.classList.add(failed ? "failed" : "current");
         if (li.dataset.phase === "saved") li.classList.add("done");
       });
       detail.textContent = "";
@@ -122,6 +123,8 @@
         link.className = "button";
         link.textContent = tr("status_sign_in");
         actions.appendChild(link);
+      } else if (failed) {
+        detail.textContent = tr("phase_failed");
       } else if (phase === "issuing") {
         detail.textContent = tr("phase_issuing");
       }
@@ -134,12 +137,17 @@
       }).then(function (data) {
         reconnect.hidden = true;
         misses = 0;
-        render(data.phase);
-        if (data.phase === "issuing" && data.pending > 0) {
+        // All issuance work finished and nothing is pending, but the
+        // certificate never landed: the issuance gave up — a terminal
+        // failure, not an ongoing issue.
+        var phase = data.phase;
+        if (phase === "issuing" && data.pending <= 0 && data.failed > 0) phase = "failed";
+        render(phase, data);
+        if (phase === "issuing" && data.pending > 0) {
           detail.textContent = (T.pending_jobs_n || "%d job(s) pending").replace("%d", data.pending);
         }
-        if (data.phase !== "ready") setTimeout(poll, 2000);
-        else toast(tr("js_saved"), "ok");
+        if (phase === "issuing") setTimeout(poll, 2000);
+        else if (phase === "ready") toast(tr("js_saved"), "ok");
       }).catch(function () {
         // The server restarts under us: the endpoint drops for a few
         // seconds. Keep trying; tell the visitor why it is silent.
@@ -149,6 +157,49 @@
       });
     }
     poll();
+  }
+
+  // --- setup progress log tail: the public (marker-gated) endpoint
+  // streams the ring's issuance-related lines; the panel appends them
+  // with a fade-in, colors errors red, and follows the bottom while
+  // the follow box is checked — scrolling up pauses the follow.
+  var setupLog = document.getElementById("setup-log");
+  if (setupLog && window.SETUP_LOGS) {
+    var logFollow = document.getElementById("log-follow");
+    var logLast = 0;
+    var logOver = false;
+
+    function appendLogLine(e) {
+      if (e.seq <= logLast) return;
+      logLast = e.seq;
+      var div = document.createElement("div");
+      div.className = "log-line log-" + e.level;
+      div.textContent = e.time + "  " + e.line;
+      setupLog.appendChild(div);
+      while (setupLog.children.length > 500) setupLog.removeChild(setupLog.firstChild);
+      if (!logFollow || logFollow.checked) setupLog.scrollTop = setupLog.scrollHeight;
+    }
+
+    setupLog.addEventListener("scroll", function () {
+      if (!logFollow) return;
+      var atBottom = setupLog.scrollTop + setupLog.clientHeight >= setupLog.scrollHeight - 24;
+      if (!atBottom) logFollow.checked = false;
+    });
+
+    function pullSetupLogs() {
+      if (logOver) return;
+      fetch(window.SETUP_LOGS + "?after=" + logLast).then(function (r) {
+        if (r.status === 404) { logOver = true; return null; }
+        if (!r.ok) throw new Error("logs " + r.status);
+        return r.json();
+      }).then(function (data) {
+        if (data && data.entries) data.entries.forEach(appendLogLine);
+        if (!logOver) setTimeout(pullSetupLogs, data && data.entries && data.entries.length ? 500 : 2000);
+      }).catch(function () {
+        if (!logOver) setTimeout(pullSetupLogs, 4000); // the restart gap
+      });
+    }
+    pullSetupLogs();
   }
 
   // --- jobs page: auto-refresh the tbody while anything is pending

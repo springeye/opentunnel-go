@@ -281,6 +281,8 @@ var enCatalog = catalog{
 	"status_renew_auto":  "It is renewed automatically before expiry.",
 	"status_issuing_msg": "The certificate for your domain is being issued. This usually takes a few seconds; the page refreshes itself.",
 	"auto_reload":        "This page updates automatically.",
+	"setup_log_h":        "Issuance log",
+	"setup_log_follow":   "Follow",
 
 	// Forbidden.
 	"forbidden_h":    "403 — not allowed",
@@ -529,6 +531,8 @@ var zhCatalog = catalog{
 	"status_renew_auto":  "证书将在到期前自动续期。",
 	"status_issuing_msg": "正在为你的域名签发证书，通常只需几秒；页面会自动刷新。",
 	"auto_reload":        "本页面自动更新。",
+	"setup_log_h":        "签发日志",
+	"setup_log_follow":   "跟随滚动",
 
 	"forbidden_h":    "403——没有权限",
 	"forbidden_body": "当前账户角色（%s）无权执行此操作。如需更高权限请联系管理员。",

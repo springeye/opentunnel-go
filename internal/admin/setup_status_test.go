@@ -2,11 +2,20 @@
 package admin
 
 import (
+	"encoding/json"
+	"io"
+	"log/slog"
 	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/springeye/opentunnel-go/internal/limits"
+	"github.com/springeye/opentunnel-go/internal/logging"
+	"github.com/springeye/opentunnel-go/internal/service"
 	"github.com/springeye/opentunnel-go/internal/store"
 )
 
@@ -34,6 +43,11 @@ func TestSetupStatusGatedByMarker(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "签发证书") {
 		t.Fatalf("GET /setup/status = %d %q, want the issuing state", resp.StatusCode, body)
 	}
+	// The page must come with the shared stylesheet (M10 regression:
+	// the applying page rendered black-and-white after the restart).
+	if !strings.Contains(body, `href="/assets/admin.css"`) {
+		t.Fatalf("GET /setup/status has no stylesheet link: %q", body)
+	}
 	// A retired marker closes the page again.
 	if err := st.SetMeta(t.Context(), setupMarkerKey, "done"); err != nil {
 		t.Fatalf("set marker: %v", err)
@@ -46,6 +60,96 @@ func TestSetupStatusGatedByMarker(t *testing.T) {
 		t.Fatalf("GET /setup/status with a done marker = %d, want 404", resp.StatusCode)
 	}
 	resp.Body.Close()
+}
+
+// TestSetupStatusLogsGatedAndFiltered covers the progress page's log
+// tail: the same marker gate as the page, only issuance-related lines,
+// and never a credential-bearing one.
+func TestSetupStatusLogsGatedAndFiltered(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "logs.db"))
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	t.Cleanup(func() { st.Close() })
+	mustCreateUser(t, st, testUsername, RoleAdmin)
+	ring := logging.NewRing(100, "info")
+	logger := slog.New(ring.Fanout(slog.NewTextHandler(io.Discard, nil)))
+	limiter := limits.New(st, mustProxies(t), 0, 0, 0, 0, 200)
+	srv, err := New(Options{
+		Store:   st,
+		Tunnels: service.NewService(st, "localhost"),
+		Limits:  limiter,
+		Ring:    ring,
+		Domain:  "localhost",
+	})
+	if err != nil {
+		t.Fatalf("admin.New: %v", err)
+	}
+	httpSrv := httptest.NewServer(srv.Handler())
+	t.Cleanup(httpSrv.Close)
+
+	// Feed the ring: two issuance lines, one unrelated, one carrying a
+	// credential inside an otherwise issuance-shaped line.
+	logger.Info("requested a certificate for the API domain", "domain", "tunnel.example.com")
+	logger.Info("DNS challenge record created", "provider", "dnspod")
+	logger.Info("unrelated: a visitor connected", "ip", "203.0.113.9")
+	logger.Info("DNS challenge record created", "provider", "cloudflare", "api_token", "supersecretvalue")
+	logger.Error("certificate issuance failed", "err", "ACME order ended in invalid")
+
+	// Without the marker the endpoint is closed like the page.
+	resp, err := http.Get(httpSrv.URL + "/setup/status/logs")
+	if err != nil {
+		t.Fatalf("GET /setup/status/logs: %v", err)
+	}
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("logs without marker = %d, want 404", resp.StatusCode)
+	}
+	resp.Body.Close()
+
+	if err := st.SetMeta(t.Context(), setupMarkerKey, setupMarkerValue); err != nil {
+		t.Fatalf("set marker: %v", err)
+	}
+	resp, err = http.Get(httpSrv.URL + "/setup/status/logs")
+	if err != nil {
+		t.Fatalf("GET /setup/status/logs: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("logs with marker = %d, want 200", resp.StatusCode)
+	}
+	var payload struct {
+		Entries []setupLogEntry `json:"entries"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+		t.Fatalf("decode logs: %v", err)
+	}
+	if len(payload.Entries) != 3 {
+		t.Fatalf("got %d log entries (%+v), want the 3 issuance-related ones", len(payload.Entries), payload.Entries)
+	}
+	for _, e := range payload.Entries {
+		if strings.Contains(e.Line, "supersecretvalue") || strings.Contains(e.Line, "api_token") {
+			t.Fatalf("credential leaked through the log endpoint: %q", e.Line)
+		}
+		if !strings.Contains(e.Line, "certific") && !strings.Contains(e.Line, "challenge") {
+			t.Fatalf("unexpected filtered line: %q", e.Line)
+		}
+	}
+	// The incremental fetch: everything after the first entry's seq.
+	after := payload.Entries[0].Seq
+	resp2, err := http.Get(httpSrv.URL + "/setup/status/logs?after=" + strconv.FormatInt(after, 10))
+	if err != nil {
+		t.Fatalf("GET logs?after: %v", err)
+	}
+	defer resp2.Body.Close()
+	var payload2 struct {
+		Entries []setupLogEntry `json:"entries"`
+	}
+	if err := json.NewDecoder(resp2.Body).Decode(&payload2); err != nil {
+		t.Fatalf("decode logs?after: %v", err)
+	}
+	if len(payload2.Entries) != 2 || payload2.Entries[0].Seq <= after {
+		t.Fatalf("logs?after=%d returned %+v, want the 2 newer entries", after, payload2.Entries)
+	}
 }
 
 func TestSetupStatusReadyShowsExpiry(t *testing.T) {

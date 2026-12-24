@@ -158,6 +158,25 @@ input:disabled { background: var(--bg); color: var(--dim); }
 .timeline .step.current .dot { border-color: var(--accent);
   animation: pulse 1.2s ease-in-out infinite; }
 @keyframes pulse { 50% { box-shadow: 0 0 0 5px var(--accent-dim); } }
+.timeline .step.failed { color: var(--bad); font-weight: 600; }
+.timeline .step.failed .dot { background: var(--bad); border-color: var(--bad); }
+
+/* --- setup progress log panel (the issuance tail) --- */
+.setup-logbox { margin-top: 18px; text-align: left; }
+.setup-log-head { display: flex; justify-content: space-between; align-items: center;
+  margin-bottom: 6px; font-size: 12.5px; color: var(--dim); }
+.setup-log-follow { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.setup-log { background: #10141f; color: #d6dde8; border: 1px solid #2a3450;
+  border-radius: var(--radius); padding: 10px 12px; margin: 0;
+  max-height: 15rem; overflow-y: auto;
+  font: 12px/1.5 ui-monospace, "Cascadia Code", Consolas, monospace;
+  white-space: pre-wrap; word-break: break-all; }
+.setup-log .log-line { animation: logfade .35s ease-out; }
+@keyframes logfade { from { opacity: 0; transform: translateY(3px); }
+  to { opacity: 1; } }
+.setup-log .log-line.log-WARN { color: #f4c05a; }
+.setup-log .log-line.log-ERROR { color: #ff6b6b; }
+
 
 /* --- toasts --- */
 #toasts { position: fixed; right: 18px; bottom: 18px; display: flex;

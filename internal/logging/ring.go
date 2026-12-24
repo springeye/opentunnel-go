@@ -63,6 +63,10 @@ func (r *Ring) All() []Entry {
 
 func (r *Ring) record(e Entry) {
 	r.mu.Lock()
+	// Assign the seq while holding the lock so slice order and seq
+	// order can never disagree (Tail's incremental fetch relies on
+	// it).
+	e.Seq = r.seq.Add(1)
 	defer r.mu.Unlock()
 	r.entries = append(r.entries, e)
 	if len(r.entries) > r.limit {
@@ -104,7 +108,6 @@ func (h *ringHandler) Handle(ctx context.Context, rec slog.Record) error {
 			return true
 		})
 		h.ring.record(Entry{
-			Seq:   h.ring.seq.Add(1),
 			Time:  rec.Time.Format(time.RFC3339Nano),
 			Level: rec.Level.String(),
 			Msg:   rec.Message,

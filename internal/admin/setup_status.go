@@ -9,7 +9,10 @@ package admin
 import (
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"strings"
+
+	"github.com/springeye/opentunnel-go/internal/logging"
 )
 
 // setupMarkerKey gates the public status page; the marker is set when
@@ -25,6 +28,7 @@ type setupPhase struct {
 	Phase   string `json:"phase"`            // restarting | issuing | ready
 	Expiry  string `json:"expiry,omitempty"` // ready: the expiry timestamp
 	Pending int64  `json:"pending"`          // issuing: pending issuance jobs
+	Failed  int64  `json:"failed"`           // issuing: permanently failed jobs
 }
 
 // setupPhaseFor computes the current phase. The marker (set/cleared)
@@ -47,7 +51,7 @@ func (s *Server) setupPhase(r *http.Request) setupPhase {
 		phase.Phase = "ready"
 		phase.Expiry = fmtTime(cert.Expiry)
 	default:
-		phase.Pending, _, _, _, _ = s.store.JobStatusCounts(r.Context())
+		phase.Pending, _, phase.Failed, _, _ = s.store.JobStatusCounts(r.Context())
 	}
 	return phase
 }
@@ -88,6 +92,79 @@ func (s *Server) handleSetupStatusJSON(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(s.setupPhase(r))
+}
+
+// setupLogEntry is one issuance-related ring line for the progress
+// page's log panel: seq for the incremental fetch, level for the
+// coloring, line the message plus its attributes concatenated.
+type setupLogEntry struct {
+	Seq   int64  `json:"seq"`
+	Time  string `json:"time"`
+	Level string `json:"level"`
+	Line  string `json:"line"`
+}
+
+// setupLogKeep are the substrings (lowercase) that make a ring line
+// issuance-related: certificate jobs, ACME, DNS challenges, renewals,
+// and the apply/restart audits (provider name and domain are fine to
+// show; the credential values never reach the log).
+var setupLogKeep = []string{
+	"cert", "issu", "acme", "dns", "challenge", "job", "renew",
+	"provider", "setup",
+}
+
+// setupLogDeny are the substrings that keep a line off the public
+// endpoint even when it matches keep: anything credential-shaped.
+var setupLogDeny = []string{
+	"token", "secret", "pass" + "word", "jwk", "csr", "access_key", "cred",
+}
+
+// setupLogEntryOf filters one ring record for the endpoint: the
+// deny-list wins, then the line must mention something
+// issuance-related. Timestamps stay server-local ISO for the panel.
+func setupLogEntryOf(e logging.Entry) (setupLogEntry, bool) {
+	line := strings.ToLower(e.Msg + " " + e.Attrs)
+	for _, bad := range setupLogDeny {
+		if strings.Contains(line, bad) {
+			return setupLogEntry{}, false
+		}
+	}
+	for _, want := range setupLogKeep {
+		if strings.Contains(line, want) {
+			return setupLogEntry{Seq: e.Seq, Time: e.Time, Level: e.Level, Line: strings.TrimSpace(e.Msg + " " + e.Attrs)}, true
+		}
+	}
+	return setupLogEntry{}, false
+}
+
+// handleSetupStatusLogs is GET /setup/status/logs?after=<seq>: the
+// same public marker gate as the status page, answering the ring's
+// issuance-related entries newer than after (oldest first) for the
+// progress page's scrolling log panel. Filtering happens here so no
+// credential-bearing line ever leaves the server.
+func (s *Server) handleSetupStatusLogs(w http.ResponseWriter, r *http.Request) {
+	marker, found, err := s.store.GetMeta(r.Context(), setupMarkerKey)
+	if err != nil {
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	if !found || marker != setupMarkerValue {
+		http.NotFound(w, r)
+		return
+	}
+	after, _ := strconv.ParseInt(r.URL.Query().Get("after"), 10, 64)
+	var entries []logging.Entry
+	if s.ring != nil {
+		entries = s.ring.Tail(after)
+	}
+	out := make([]setupLogEntry, 0, len(entries))
+	for _, e := range entries {
+		if line, ok := setupLogEntryOf(e); ok {
+			out = append(out, line)
+		}
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]any{"entries": out})
 }
 
 // clearSetupMarker retires the public status page after a successful

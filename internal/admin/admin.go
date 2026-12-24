@@ -102,6 +102,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /setup/apply", s.auth(CapDashboard, http.HandlerFunc(s.handleSetupApply)))
 	mux.HandleFunc("GET /setup/status", s.handleSetupStatus)
 	mux.HandleFunc("GET /setup/status/json", s.handleSetupStatusJSON)
+	mux.HandleFunc("GET /setup/status/logs", s.handleSetupStatusLogs)
 	// User management (M9): admin only.
 	mux.Handle("GET /users", s.auth(CapUsersManage, http.HandlerFunc(s.handleUsers)))
 	mux.Handle("POST /users/new", s.auth(CapUsersManage, http.HandlerFunc(s.handleUserCreate)))
