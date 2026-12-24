@@ -164,7 +164,7 @@ func TestWizardFullFlowWritesConfigFile(t *testing.T) {
 	// Step: the ACME contact email.
 	csrf = wizardCSRF(t, client, srv, "/setup/email")
 	resp = form(t, srv, "/setup/email", url.Values{
-		"csrf": {csrf}, "acme_email": {"ops@example.com"},
+		"csrf": {csrf}, "acme_email": {"ops@example.com"}, "ca": {"le_production"},
 	}, client)
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/setup/confirm" {
@@ -224,69 +224,125 @@ func TestWizardFullFlowWritesConfigFile(t *testing.T) {
 	}
 }
 
-// TestWizardStagingCheckboxWritesACMEURL: ticking the staging
-// checkbox writes the Let's Encrypt staging directory as acme_url.
-func TestWizardStagingCheckboxWritesACMEURL(t *testing.T) {
-	srv, client, _, configPath, _ := newWizardServer(t)
-	runAccountStep(t, srv, client)
+// TestWizardCAPresetsWriteACMEFields: the CA step's presets write the
+// matching acme_url / EAB fields into the config file (M11; the old
+// staging checkbox is the le_staging preset now).
+func TestWizardCAPresetsWriteACMEFields(t *testing.T) {
+	t.Run("staging preset", func(t *testing.T) {
+		srv, client, _, configPath, _ := newWizardServer(t)
+		runAccountStep(t, srv, client)
 
-	csrf := wizardCSRF(t, client, srv, "/setup/domain")
-	resp := form(t, srv, "/setup/domain", url.Values{"csrf": {csrf}, "domain": {"tunnel.example.com"}}, client)
-	resp.Body.Close()
+		csrf := wizardCSRF(t, client, srv, "/setup/domain")
+		resp := form(t, srv, "/setup/domain", url.Values{"csrf": {csrf}, "domain": {"tunnel.example.com"}}, client)
+		resp.Body.Close()
 
-	csrf = wizardCSRF(t, client, srv, "/setup/dns")
-	resp = form(t, srv, "/setup/dns", url.Values{
-		"csrf":            {csrf},
-		"dns_provider":    {"cloudflare"},
-		"cred_cloudflare_zone_id":  {"zone-123456"},
-		"cred_cloudflare_api_token": {"token-123456"},
-	}, client)
-	resp.Body.Close()
+		csrf = wizardCSRF(t, client, srv, "/setup/dns")
+		resp = form(t, srv, "/setup/dns", url.Values{
+			"csrf":                      {csrf},
+			"dns_provider":              {"cloudflare"},
+			"cred_cloudflare_zone_id":   {"zone-123456"},
+			"cred_cloudflare_api_token": {"token-123456"},
+		}, client)
+		resp.Body.Close()
 
-	// The email step renders the staging checkbox.
-	csrf = wizardCSRF(t, client, srv, "/setup/email")
-	page, err := client.Get(srv.URL + "/setup/email")
-	if err != nil {
-		t.Fatal(err)
-	}
-	body := bodyText(page)
-	page.Body.Close()
-	if !strings.Contains(body, `name="staging"`) {
-		t.Fatalf("email step %q lacks the staging checkbox", body)
-	}
-	resp = form(t, srv, "/setup/email", url.Values{
-		"csrf": {csrf}, "acme_email": {"ops@example.com"}, "staging": {"1"},
-	}, client)
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/setup/confirm" {
-		t.Fatalf("email step = %d (%s)", resp.StatusCode, resp.Header.Get("Location"))
-	}
+		// The email step renders the CA dropdown with the presets.
+		csrf = wizardCSRF(t, client, srv, "/setup/email")
+		page, err := client.Get(srv.URL + "/setup/email")
+		if err != nil {
+			t.Fatal(err)
+		}
+		body := bodyText(page)
+		page.Body.Close()
+		if !strings.Contains(body, `name="ca"`) || !strings.Contains(body, `value="le_staging"`) {
+			t.Fatalf("email step %q lacks the CA dropdown", body)
+		}
+		resp = form(t, srv, "/setup/email", url.Values{
+			"csrf": {csrf}, "acme_email": {"ops@example.com"}, "ca": {"le_staging"},
+		}, client)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/setup/confirm" {
+			t.Fatalf("email step = %d (%s)", resp.StatusCode, resp.Header.Get("Location"))
+		}
 
-	// The review shows the staging directory.
-	csrf = wizardCSRF(t, client, srv, "/setup/confirm")
-	confirm, err := client.Get(srv.URL + "/setup/confirm")
-	if err != nil {
-		t.Fatal(err)
-	}
-	confirmBody := bodyText(confirm)
-	confirm.Body.Close()
-	if !strings.Contains(confirmBody, "staging") {
-		t.Fatalf("confirm page %q lacks the staging directory", confirmBody)
-	}
+		// The review shows the staging directory.
+		csrf = wizardCSRF(t, client, srv, "/setup/confirm")
+		confirm, err := client.Get(srv.URL + "/setup/confirm")
+		if err != nil {
+			t.Fatal(err)
+		}
+		confirmBody := bodyText(confirm)
+		confirm.Body.Close()
+		if !strings.Contains(confirmBody, "staging") {
+			t.Fatalf("confirm page %q lacks the staging directory", confirmBody)
+		}
 
-	// Apply: the config file carries the staging acme_url.
-	csrf = wizardCSRF(t, client, srv, "/setup/confirm")
-	resp = form(t, srv, "/setup/apply", url.Values{"csrf": {csrf}}, client)
-	resp.Body.Close()
-	raw, err := os.ReadFile(configPath)
-	if err != nil {
-		t.Fatalf("config file missing: %v", err)
-	}
-	var fc config.FileConfig
-	if err := json.Unmarshal(raw, &fc); err != nil {
-		t.Fatalf("config file is not valid JSON: %v", err)
-	}
-	if fc.ACMEURL != "https://acme-staging-v02.api.letsencrypt.org/directory" {
-		t.Fatalf("config file acme_url = %q, want the staging directory", fc.ACMEURL)
-	}
+		// Apply: the config file carries the staging acme_url and no
+		// EAB credentials.
+		csrf = wizardCSRF(t, client, srv, "/setup/confirm")
+		resp = form(t, srv, "/setup/apply", url.Values{"csrf": {csrf}}, client)
+		resp.Body.Close()
+		raw, err := os.ReadFile(configPath)
+		if err != nil {
+			t.Fatalf("config file missing: %v", err)
+		}
+		var fc config.FileConfig
+		if err := json.Unmarshal(raw, &fc); err != nil {
+			t.Fatalf("config file is not valid JSON: %v", err)
+		}
+		if fc.ACMEURL != "https://acme-staging-v02.api.letsencrypt.org/directory" {
+			t.Fatalf("config file acme_url = %q, want the staging directory", fc.ACMEURL)
+		}
+		if fc.ACMEEABKid != "" || fc.ACMEEABHMACKey != "" {
+			t.Fatalf("config file eab = %q/%q, want empty", fc.ACMEEABKid, fc.ACMEEABHMACKey)
+		}
+	})
+
+	t.Run("zerossl preset requires and writes EAB", func(t *testing.T) {
+		srv, client, _, configPath, _ := newWizardServer(t)
+		runAccountStep(t, srv, client)
+
+		csrf := wizardCSRF(t, client, srv, "/setup/domain")
+		form(t, srv, "/setup/domain", url.Values{"csrf": {csrf}, "domain": {"tunnel.example.com"}}, client).Body.Close()
+
+		csrf = wizardCSRF(t, client, srv, "/setup/dns")
+		form(t, srv, "/setup/dns", url.Values{
+			"csrf": {csrf}, "dns_provider": {"dnspod"},
+			"cred_dnspod_id": {"id-123456"}, "cred_dnspod_key": {"key-123456"},
+		}, client).Body.Close()
+
+		csrf = wizardCSRF(t, client, srv, "/setup/email")
+		// Missing EAB credentials bounce back with an error.
+		resp := form(t, srv, "/setup/email", url.Values{
+			"csrf": {csrf}, "acme_email": {"ops@example.com"}, "ca": {"zerossl"},
+		}, client)
+		if loc := resp.Header.Get("Location"); resp.StatusCode != http.StatusSeeOther || !strings.Contains(loc, "err_ca_eab") {
+			t.Fatalf("zerossl without EAB = %d (%s), want an error redirect", resp.StatusCode, loc)
+		}
+		resp.Body.Close()
+
+		resp = form(t, srv, "/setup/email", url.Values{
+			"csrf": {csrf}, "acme_email": {"ops@example.com"}, "ca": {"zerossl"},
+			"eab_kid": {"kid-abc123"}, "eab_hmac_key": {"hmac-def456"},
+		}, client)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/setup/confirm" {
+			t.Fatalf("zerossl email step = %d (%s)", resp.StatusCode, resp.Header.Get("Location"))
+		}
+		csrf = wizardCSRF(t, client, srv, "/setup/confirm")
+		form(t, srv, "/setup/apply", url.Values{"csrf": {csrf}}, client).Body.Close()
+		raw, err := os.ReadFile(configPath)
+		if err != nil {
+			t.Fatalf("config file missing: %v", err)
+		}
+		var fc config.FileConfig
+		if err := json.Unmarshal(raw, &fc); err != nil {
+			t.Fatalf("config file is not valid JSON: %v", err)
+		}
+		if fc.ACMEURL != "https://acme.zerossl.com/v2/DigitalCertificateServer" {
+			t.Fatalf("config file acme_url = %q, want the ZeroSSL directory", fc.ACMEURL)
+		}
+		if fc.ACMEEABKid != "kid-abc123" || fc.ACMEEABHMACKey != "hmac-def456" {
+			t.Fatalf("config file eab = %q/%q", fc.ACMEEABKid, fc.ACMEEABHMACKey)
+		}
+	})
 }

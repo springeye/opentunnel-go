@@ -91,7 +91,7 @@ func TestApplyPageCarriesTheProgressPoller(t *testing.T) {
 	}, client)
 	resp.Body.Close()
 	csrf = wizardCSRF(t, client, srv, "/setup/email")
-	resp = form(t, srv, "/setup/email", url.Values{"csrf": {csrf}, "acme_email": {"ops@example.com"}}, client)
+	resp = form(t, srv, "/setup/email", url.Values{"csrf": {csrf}, "acme_email": {"ops@example.com"}, "ca": {"le_production"}}, client)
 	resp.Body.Close()
 	resp = form(t, srv, "/setup/apply", url.Values{"csrf": {csrf}}, client)
 	body := bodyText(resp)
@@ -102,7 +102,8 @@ func TestApplyPageCarriesTheProgressPoller(t *testing.T) {
 	// The page polls the JSON endpoint and shows the timeline.
 	for _, want := range []string{"SETUP_PROGRESS", "setup/status/json", "timeline", "phase_saved", "phase_restarting", "phase_issuing", "phase_ready"} {
 		if !strings.Contains(body, want) {
-			t.Fatalf("apply page misses %q", want)
+			at := strings.Index(body, "SETUP_PROGRESS")
+			t.Fatalf("apply page misses %q; around: %q", want, body[maxInt(at-80, 0):minInt(len(body), at+120)])
 		}
 	}
 }

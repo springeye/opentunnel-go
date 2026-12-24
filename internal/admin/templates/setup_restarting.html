@@ -14,7 +14,7 @@
   <p class="empty">{{call .Layout.Tr "auto_reload"}}</p>
   <p id="progress-actions"></p>
   <p class="empty" id="reconnect" hidden>{{call .Layout.Tr "js_reconnecting"}}</p>
-  <script>window.SETUP_PROGRESS = "/setup/status/json";</script>
+  <script>window.SETUP_PROGRESS = {{.StatusPath}};</script>
   {{end}}
 </div>
 {{template "foot" .}}

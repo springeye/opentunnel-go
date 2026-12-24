@@ -6,14 +6,18 @@ package admin
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
+	"github.com/springeye/opentunnel-go/internal/config"
 	"github.com/springeye/opentunnel-go/internal/jobs"
 	"github.com/springeye/opentunnel-go/internal/limits"
 	"github.com/springeye/opentunnel-go/internal/logging"
@@ -180,5 +184,238 @@ func TestSettingsReissueUnavailableWithoutReissueHook(t *testing.T) {
 	resp.Body.Close()
 	if loc := resp.Header.Get("Location"); resp.StatusCode != http.StatusSeeOther || !strings.HasPrefix(loc, "/settings?reissue=err") {
 		t.Fatalf("reissue without a hook = %d (%s), want an error redirect", resp.StatusCode, loc)
+	}
+}
+
+func TestReconfigureWizardPrefillsAndMerges(t *testing.T) {
+	auditRing := withAuditRing(t)
+	srv, st, configPath, _, restarted := newSettingsServer(t, nil)
+	// The current config file: dnspod with credentials, production
+	// LE, an ACME email.
+	if err := os.MkdirAll(filepath.Dir(configPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	old := config.FileConfig{
+		Issuer: "acme", Domain: "tunnel.example.com",
+		ACMEEmail: "ops@example.com", DNSProvider: "dnspod",
+		DNSPodID: "old-id-123", DNSPodKey: "old-key-456",
+	}
+	if err := config.WriteFileConfig(configPath, &old); err != nil {
+		t.Fatal(err)
+	}
+
+	admin := loginAs(t, srv, st, RoleAdmin)
+	// Entering the wizard resets the state and prefills.
+	resp, err := admin.Get(srv.URL + "/reconfigure")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/reconfigure/domain" {
+		t.Fatalf("GET /reconfigure = %d (%s)", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	_, body := getWizardPage(t, admin, srv, "/reconfigure/domain")
+	if !strings.Contains(body, `value="tunnel.example.com"`) {
+		t.Fatalf("domain step %q is not prefilled", body)
+	}
+	_, body = getWizardPage(t, admin, srv, "/reconfigure/dns")
+	if !strings.Contains(body, `data-provider="dnspod" >`) {
+		t.Fatalf("dns step %q does not select dnspod", body)
+	}
+	// The configured credentials render empty with the keep note.
+	if !strings.Contains(body, `name="cred_dnspod_id" value=""`) {
+		t.Fatalf("dns step %q echoes a credential value", body)
+	}
+	if !strings.Contains(body, zhCatalog["cred_configured"]) {
+		t.Fatalf("dns step %q lacks the configured note", body)
+	}
+	// Leaving every credential empty keeps the stored values.
+	csrf := setupCSRF(t, admin, srv, "/reconfigure/dns")
+	resp = form(t, srv, "/reconfigure/dns", url.Values{
+		"csrf": {csrf}, "dns_provider": {"dnspod"},
+	}, admin)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/reconfigure/email" {
+		t.Fatalf("dns step with empty creds = %d (%s), want 303 /reconfigure/email",
+			resp.StatusCode, resp.Header.Get("Location"))
+	}
+	// The email step shows the CA dropdown with the current preset
+	// selected and the email prefilled.
+	_, body = getWizardPage(t, admin, srv, "/reconfigure/email")
+	if !strings.Contains(body, `value="le_production" selected`) {
+		t.Fatalf("email step %q does not preselect the current CA", body)
+	}
+	if !strings.Contains(body, `value="ops@example.com"`) {
+		t.Fatalf("email step %q is not prefilled", body)
+	}
+	// Switching to ZeroSSL requires both EAB credentials.
+	csrf = setupCSRF(t, admin, srv, "/reconfigure/email")
+	resp = form(t, srv, "/reconfigure/email", url.Values{
+		"csrf": {csrf}, "acme_email": {"ops@example.com"}, "ca": {"zerossl"},
+	}, admin)
+	resp.Body.Close()
+	if loc := resp.Header.Get("Location"); !strings.Contains(loc, "err_ca_eab") {
+		t.Fatalf("zerossl without EAB = %d (%s)", resp.StatusCode, loc)
+	}
+	resp = form(t, srv, "/reconfigure/email", url.Values{
+		"csrf": {csrf}, "acme_email": {"new@example.com"}, "ca": {"zerossl"},
+		"eab_kid": {"kid-abc"}, "eab_hmac_key": {"hmac-def"},
+	}, admin)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/reconfigure/confirm" {
+		t.Fatalf("email step = %d (%s)", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	// The confirm page shows the CA name.
+	_, body = getWizardPage(t, admin, srv, "/reconfigure/confirm")
+	if !strings.Contains(body, "ZeroSSL") {
+		t.Fatalf("confirm page %q lacks the CA name", body)
+	}
+	csrf = setupCSRF(t, admin, srv, "/reconfigure/confirm")
+	resp = form(t, srv, "/reconfigure/apply", url.Values{"csrf": {csrf}}, admin)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("apply = %d, want the restarting page", resp.StatusCode)
+	}
+	// The written config merges: old credentials kept, ACME fields
+	// switched to ZeroSSL, email updated.
+	raw, err := os.ReadFile(configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fc config.FileConfig
+	if err := json.Unmarshal(raw, &fc); err != nil {
+		t.Fatal(err)
+	}
+	if fc.DNSPodID != "old-id-123" || fc.DNSPodKey != "old-key-456" {
+		t.Fatalf("config file lost the stored credentials: %+v", fc)
+	}
+	if fc.ACMEURL != "https://acme.zerossl.com/v2/DigitalCertificateServer" ||
+		fc.ACMEEABKid != "kid-abc" || fc.ACMEEABHMACKey != "hmac-def" {
+		t.Fatalf("config file zerossl fields = %q/%q/%q", fc.ACMEURL, fc.ACMEEABKid, fc.ACMEEABHMACKey)
+	}
+	if fc.ACMEEmail != "new@example.com" || fc.Domain != "tunnel.example.com" {
+		t.Fatalf("config file email/domain = %q/%q", fc.ACMEEmail, fc.Domain)
+	}
+	if !restarted.Load() {
+		// The hook fires in a goroutine after the response; wait briefly.
+		deadline := time.Now().Add(2 * time.Second)
+		for !restarted.Load() && time.Now().Before(deadline) {
+			time.Sleep(10 * time.Millisecond)
+		}
+		if !restarted.Load() {
+			t.Fatal("the restart hook did not fire")
+		}
+	}
+	// The audit log carries the reconfigure apply with the actor.
+	logs := auditTexts(auditRing)
+	if !strings.Contains(logs, "admin audit: reconfigure apply") || !strings.Contains(logs, "actor=admin-user") {
+		t.Fatalf("audit ring %q misses the reconfigure apply", logs)
+	}
+}
+
+// TestReconfigureKeepsStoredEAB: switching away from and back to
+// ZeroSSL with empty EAB fields keeps the stored EAB credentials.
+func TestReconfigureKeepsStoredEAB(t *testing.T) {
+	srv, st, configPath, _, _ := newSettingsServer(t, nil)
+	if err := os.MkdirAll(filepath.Dir(configPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	old := config.FileConfig{
+		Issuer: "acme", Domain: "tunnel.example.com",
+		ACMEEmail: "ops@example.com", DNSProvider: "dnspod",
+		DNSPodID: "old-id-123", DNSPodKey: "old-key-456",
+		ACMEURL:    "https://acme.zerossl.com/v2/DigitalCertificateServer",
+		ACMEEABKid: "stored-kid", ACMEEABHMACKey: "stored-hmac",
+	}
+	if err := config.WriteFileConfig(configPath, &old); err != nil {
+		t.Fatal(err)
+	}
+	admin := loginAs(t, srv, st, RoleAdmin)
+	resp, err := admin.Get(srv.URL + "/reconfigure")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	csrf := setupCSRF(t, admin, srv, "/reconfigure/dns")
+	form(t, srv, "/reconfigure/dns", url.Values{"csrf": {csrf}, "dns_provider": {"dnspod"}}, admin).Body.Close()
+	// The zerossl preset is preselected and its fields show the
+	// configured note.
+	_, body := getWizardPage(t, admin, srv, "/reconfigure/email")
+	if !strings.Contains(body, `value="zerossl" selected`) {
+		t.Fatalf("email step %q does not preselect zerossl", body)
+	}
+	if !strings.Contains(body, zhCatalog["cred_configured"]) {
+		t.Fatalf("email step %q lacks the configured EAB note", body)
+	}
+	csrf = setupCSRF(t, admin, srv, "/reconfigure/email")
+	resp = form(t, srv, "/reconfigure/email", url.Values{
+		"csrf": {csrf}, "acme_email": {"ops@example.com"}, "ca": {"zerossl"},
+	}, admin)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/reconfigure/confirm" {
+		t.Fatalf("zerossl with empty (stored) EAB = %d (%s)", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	csrf = setupCSRF(t, admin, srv, "/reconfigure/confirm")
+	form(t, srv, "/reconfigure/apply", url.Values{"csrf": {csrf}}, admin).Body.Close()
+	raw, err := os.ReadFile(configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fc config.FileConfig
+	if err := json.Unmarshal(raw, &fc); err != nil {
+		t.Fatal(err)
+	}
+	if fc.ACMEEABKid != "stored-kid" || fc.ACMEEABHMACKey != "stored-hmac" {
+		t.Fatalf("config file eab = %q/%q, want the stored values", fc.ACMEEABKid, fc.ACMEEABHMACKey)
+	}
+}
+
+func TestReconfigureStatusPageGating(t *testing.T) {
+	srv, st, _, _, _ := newSettingsServer(t, nil)
+	ctx := context.Background()
+	if err := st.SetMeta(ctx, reconfigureMarkerKey, setupMarkerValue); err != nil {
+		t.Fatal(err)
+	}
+	// Anonymous: the page redirects to /login, the JSON 404s.
+	anon := anonymousClient(t, srv)
+	resp, err := anon.Get(srv.URL + "/reconfigure/status")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/login" {
+		t.Fatalf("anon status page = %d (%s), want 303 /login", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	resp, err = anon.Get(srv.URL + "/reconfigure/status/json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("anon status json = %d, want 404", resp.StatusCode)
+	}
+	// An operator is also refused (the wizard is admin-only).
+	ops := loginAs(t, srv, st, RoleOperator)
+	resp, err = ops.Get(srv.URL + "/reconfigure/status")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("operator status page = %d, want 403", resp.StatusCode)
+	}
+	// The admin sees the page with the progress wiring.
+	admin := loginAs(t, srv, st, RoleAdmin)
+	resp, err = admin.Get(srv.URL + "/reconfigure/status")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := bodyText(resp)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("admin status page = %d, want 200", resp.StatusCode)
+	}
+	if !strings.Contains(body, "reconfigure/status/logs") {
+		t.Fatalf("status page %q lacks the progress wiring", body)
 	}
 }

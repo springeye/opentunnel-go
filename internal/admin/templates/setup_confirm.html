@@ -10,10 +10,11 @@
   {{end}}
   </tbody>
 </table>
-<form method="post" action="/setup/apply">
+{{if .DomainChanged}}<p class="alert warn">{{call $.Layout.Tr "warn_domain_change"}}</p>{{end}}
+<form method="post" action="{{.Action}}/apply">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
   <button type="submit">{{call $.Layout.Tr "apply_restart"}}</button>
-  <a class="button secondary" href="/setup/domain">{{call $.Layout.Tr "start_over"}}</a>
+  <a class="button secondary" href="{{.Action}}/domain">{{call $.Layout.Tr "start_over"}}</a>
 </form>
 {{template "foot" .}}
 {{end}}

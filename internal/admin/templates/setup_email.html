@@ -2,19 +2,55 @@
 {{template "head" .}}
 {{template "wizard_steps" .}}
 <div class="login-card">
-  <h1>{{call $.Layout.Tr "setup_email_h"}}</h1>
+  <h1>{{call $.Layout.Tr "email_ca_h"}}</h1>
   <p>{{call $.Layout.Tr "setup_email_intro"}}</p>
   {{if .Error}}<p class="alert error">{{.Error}}</p>{{end}}
-  <form method="post" action="/setup/email">
+  <form method="post" action="{{.Action}}/email">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <label for="acme_email">{{call $.Layout.Tr "setup_email_h"}} <em>*</em></label>
     <input type="email" id="acme_email" name="acme_email" value="{{.Email}}" required>
-    <label class="checkbox" for="staging">
-      <input type="checkbox" id="staging" name="staging" value="1" {{if .Staging}}checked{{end}}>
-      {{call $.Layout.Tr "label_staging"}}
-    </label>
+    <label for="ca">{{call $.Layout.Tr "ca_label"}}</label>
+    <select id="ca" name="ca">
+      {{range .CAs}}
+      <option value="{{.Name}}" {{if .Selected}}selected{{end}}>{{call $.Layout.Tr (print "ca_" .Name)}}</option>
+      {{end}}
+    </select>
+    <fieldset class="provider-fields" data-ca="zerossl" {{if ne .CA "zerossl"}}hidden{{end}}>
+      <legend>ZeroSSL</legend>
+      <p class="detail">{{call $.Layout.Tr "ca_zerossl_hint"}}</p>
+      <label for="{{.EABKid.Form}}">{{.EABKid.Label}} <em>*</em></label>
+      <input type="text" id="{{.EABKid.Form}}" name="eab_kid" value="" {{if not .EABKid.Configured}}required data-required="1"{{end}}>
+      {{if .EABKid.Configured}}<p class="detail">{{call $.Layout.Tr "cred_configured"}}</p>{{end}}
+      <label for="{{.EABKey.Form}}">{{.EABKey.Label}} <em>*</em></label>
+      <input type="text" id="{{.EABKey.Form}}" name="eab_hmac_key" value="" {{if not .EABKey.Configured}}required data-required="1"{{end}}>
+      {{if .EABKey.Configured}}<p class="detail">{{call $.Layout.Tr "cred_configured"}}</p>{{end}}
+    </fieldset>
+    <fieldset class="provider-fields" data-ca="custom" {{if ne .CA "custom"}}hidden{{end}}>
+      <legend>{{call $.Layout.Tr "ca_custom"}}</legend>
+      <label for="acme_url">{{call $.Layout.Tr "cred_acme_url"}} <em>*</em></label>
+      <input type="text" id="acme_url" name="acme_url" value="{{.CustomURL}}" placeholder="https://acme.example.com/directory" {{if eq .CA "custom"}}required data-required="1"{{end}}>
+    </fieldset>
     <button type="submit">{{call $.Layout.Tr "next_confirm"}}</button>
   </form>
 </div>
+<script>
+  // Show only the selected CA's extra fields (ZeroSSL EAB, the
+  // custom directory input); hidden required inputs must lose the
+  // disabled attribute pattern like the DNS step's script.
+  var sel = document.getElementById('ca');
+  function sync() {
+    document.querySelectorAll('fieldset[data-ca]').forEach(function (fs) {
+      var show = fs.getAttribute('data-ca') === sel.value;
+      fs.hidden = !show;
+      fs.querySelectorAll('input').forEach(function (inp) {
+        if (inp.getAttribute('data-required') === '1') {
+          if (show) { inp.setAttribute('required', ''); } else { inp.removeAttribute('required'); }
+        }
+      });
+    });
+  }
+  sel.addEventListener('change', sync);
+  sync();
+</script>
 {{template "foot" .}}
 {{end}}

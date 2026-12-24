@@ -38,6 +38,11 @@ type FileConfig struct {
 
 	// ACME_URL, when the operator points at a different CA.
 	ACMEURL string `json:"acme_url,omitempty"`
+	// ACMEEABKid / ACMEEABHMACKey are the external account binding
+	// credentials some CAs require (e.g. ZeroSSL), given together
+	// (M11).
+	ACMEEABKid     string `json:"acme_eab_kid,omitempty"`
+	ACMEEABHMACKey string `json:"acme_eab_hmac_key,omitempty"`
 
 	// DNS provider credentials, mirroring the environment variables
 	// one to one.
@@ -91,6 +96,8 @@ func applyConfigFile(cfg *Config, fs *flag.FlagSet) error {
 	overlay("OPENTUNNEL_DOMAIN", "domain", fc.Domain, &cfg.Domain)
 	overlay("ACME_EMAIL", "acme-email", fc.ACMEEmail, &cfg.ACMEEmail)
 	overlay("ACME_URL", "acme-url", fc.ACMEURL, &cfg.ACMEURL)
+	overlay("ACME_EAB_KID", "acme-eab-kid", fc.ACMEEABKid, &cfg.ACMEEABKid)
+	overlay("ACME_EAB_HMAC_KEY", "acme-eab-hmac-key", fc.ACMEEABHMACKey, &cfg.ACMEEABHMACKey)
 	overlay("DNS_PROVIDER", "dns-provider", fc.DNSProvider, &cfg.DNSProvider)
 	overlay("DNS_HOOK", "dns-hook", fc.DNSHook, &cfg.DNSHook)
 	overlay("CLOUDFLARE_ZONE_ID", "cloudflare-zone-id", fc.CloudflareZoneID, &cfg.CloudflareZoneID)

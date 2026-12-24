@@ -5,13 +5,14 @@
   <h1>{{call $.Layout.Tr "setup_domain_h"}}</h1>
   <p>{{call $.Layout.Tr "setup_domain_intro"}}</p>
   {{if .Error}}<p class="alert error">{{.Error}}</p>{{end}}
-  <form method="post" action="/setup/domain">
+  <form method="post" action="{{.Action}}/domain">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <label for="domain">{{call $.Layout.Tr "setup_domain_h"}} <em>*</em></label>
     <input type="text" id="domain" name="domain" value="{{.Domain}}" required placeholder="tunnel.example.com">
+    {{if .Reconfigure}}<p class="detail">{{call $.Layout.Tr2 "reconfigure_domain_current" .Current}}</p>{{end}}
     <button type="submit">{{call $.Layout.Tr "next_dns"}}</button>
   </form>
-  <form method="post" action="/setup/domain" class="stack">
+  <form method="post" action="{{.Action}}/domain" class="stack">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <input type="hidden" name="skip" value="1">
     <button class="secondary" type="submit">{{call $.Layout.Tr "skip_local"}}</button>

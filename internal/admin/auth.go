@@ -183,6 +183,12 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	s.audit(r.Context(), slog.LevelInfo, "login", user.Username, "-", "ok")
 	// A sign-in retires the public setup status page.
 	s.clearSetupMarker(r)
+	// A pending reconfiguration sends the operator back to its
+	// progress page (the restart wiped the sessions; M11).
+	if marker, found, _ := s.store.GetMeta(r.Context(), reconfigureMarkerKey); found && marker == setupMarkerValue {
+		http.Redirect(w, r, "/reconfigure/status", http.StatusSeeOther)
+		return
+	}
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 

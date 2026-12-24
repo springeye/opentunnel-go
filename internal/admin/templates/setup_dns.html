@@ -5,7 +5,7 @@
   <h1>{{call $.Layout.Tr "setup_dns_h"}}</h1>
   <p>{{call $.Layout.Tr2 "setup_dns_intro" .Domain}}</p>
   {{if .Error}}<p class="alert error">{{.Error}}</p>{{end}}
-  <form method="post" action="/setup/dns">
+  <form method="post" action="{{.Action}}/dns">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <label for="dns_provider">{{call $.Layout.Tr "label_provider"}} <em>*</em></label>
     <select id="dns_provider" name="dns_provider">
@@ -18,8 +18,9 @@
     <fieldset class="provider-fields" data-provider="{{.Name}}" {{if not .Selected}}hidden{{end}}>
       <legend>{{call $.Layout.Tr2 "provider_credentials" .Name}}</legend>
       {{range .Fields}}
-      <label for="{{.Form}}">{{.Label}}{{if .Optional}} {{call $.Layout.Tr "optional"}}{{else}} <em>*</em>{{end}}</label>
-      <input type="text" id="{{.Form}}" name="{{.Form}}" value="{{.Value}}" {{if not .Optional}}required data-required="1"{{end}} {{if not $sel}}disabled{{end}}>
+      <label for="{{.Form}}">{{.Label}}{{if or .Optional .Configured}} {{call $.Layout.Tr "optional"}}{{else}} <em>*</em>{{end}}</label>
+      <input type="text" id="{{.Form}}" name="{{.Form}}" value="{{.Value}}" {{if and (not .Optional) (not .Configured)}}required data-required="1"{{end}} {{if not $sel}}disabled{{end}}>
+      {{if .Configured}}<p class="detail">{{call $.Layout.Tr "cred_configured"}}</p>{{end}}
       {{end}}
     </fieldset>
     {{end}}

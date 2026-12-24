@@ -24,7 +24,7 @@
       <label class="setup-log-follow"><input type="checkbox" id="log-follow" checked> {{call $.Layout.Tr "setup_log_follow"}}</label>
     </div>
     <pre class="setup-log" id="setup-log" aria-live="polite"></pre>
-    <script>window.SETUP_LOGS = "/setup/status/logs";</script>
+    <script>window.SETUP_LOGS = {{.LogsPath}};</script>
   </div>
   {{end}}
 </div>

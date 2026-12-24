@@ -15,16 +15,42 @@ import (
 )
 
 // wizardState carries the setup wizard's collected values between its
-// pages (stored on the logged-in admin session).
+// pages (stored on the logged-in admin session). Mode selects the
+// flow: the first-run setup ("setup") or the reconfiguration wizard
+// ("reconfigure", M11) — the same pages under /reconfigure, prefilled
+// with the current config file and gated to admins. Existing holds
+// the current config file's values (by form field name) so credential
+// inputs can be left empty to keep the stored secret; it is never
+// rendered back into a form.
 type wizardState struct {
 	Skipped  bool
+	Mode     string
 	Domain   string
 	Provider string
 	Fields   map[string]string
 	Email    string
 	// Staging issues against Let's Encrypt's staging directory
-	// (written as acme_url in the config file).
+	// (written as acme_url in the config file). Deprecated by the CA
+	// presets (M11): CA carries the choice now.
 	Staging bool
+	// CA is one of the ca* presets (le_production, le_staging,
+	// zerossl, custom); CustomURL is the preset's own directory,
+	// EABKid/EABHMACKey the ZeroSSL (or custom CA) EAB credentials.
+	CA         string
+	CustomURL  string
+	EABKid     string
+	EABHMACKey string
+	// Existing mirrors the current config file's values (field name →
+	// value), used for the "leave empty to keep" merge.
+	Existing map[string]string
+}
+
+// wizardBase is the URL prefix of the wizard's pages for its mode.
+func (w *wizardState) base() string {
+	if w != nil && w.Mode == modeReconfigure {
+		return "/reconfigure"
+	}
+	return "/setup"
 }
 
 // setupClosed answers 404 once any account exists: /setup is a
