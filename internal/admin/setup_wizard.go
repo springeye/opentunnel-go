@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/springeye/opentunnel-go/internal/config"
 )
@@ -324,11 +325,21 @@ func (s *Server) handleSetupApply(w http.ResponseWriter, r *http.Request) {
 		"ConfigPath":  s.configFile,
 		"WillRestart": s.restart != nil,
 	})
+	if f, ok := w.(http.Flusher); ok {
+		// Push the page out now: the browser still has to fetch this
+		// page's stylesheet and script (assets are no-store), and a
+		// restart that races the fetch leaves a black-and-white page.
+		f.Flush()
+	}
 	if s.restart != nil {
-		// The response is out; re-exec the server with the new
-		// configuration (the restart hook shuts down gracefully
-		// first, so this must run after the response is written).
 		s.audit(r.Context(), slog.LevelInfo, "setup restart", s.actorName(r), wiz.Domain, "triggered")
-		go s.restart()
+		// Re-exec the server with the new configuration, but give the
+		// browser a moment to pull the page's assets first — killing
+		// the process the instant the response is written loses the
+		// CSS/JS requests and renders the applying page unstyled.
+		go func() {
+			time.Sleep(1500 * time.Millisecond)
+			s.restart()
+		}()
 	}
 }

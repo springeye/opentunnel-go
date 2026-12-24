@@ -181,6 +181,12 @@ func TestWizardFullFlowWritesConfigFile(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "restarting") {
 		t.Fatalf("apply = %d, want the restarting page", resp.StatusCode)
 	}
+	// The applying page must carry the shared stylesheet and script
+	// (M10 regression: it rendered black-and-white when the restart
+	// raced the browser's asset fetches).
+	if !strings.Contains(body, `href="/assets/admin.css"`) || !strings.Contains(body, `src="/assets/admin.js"`) {
+		t.Fatalf("apply page missing asset links: %q", body)
+	}
 	if !restarted.Load() {
 		// The hook fires in a goroutine after the response; wait briefly.
 		deadline := time.Now().Add(2 * time.Second)
