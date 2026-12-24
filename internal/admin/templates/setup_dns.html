@@ -1,31 +1,28 @@
 {{define "setup_dns.html"}}
 {{template "head" .}}
-<div class="login-card">
-  <h1>Setup · 2 of 3 · Certificate issuance</h1>
-  <p>A real certificate for <strong>{{.Provider}}</strong> is issued for your
-  domain through an ACME DNS-01 challenge. Pick your DNS provider and
-  give it the credentials the challenge needs.</p>
-  {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
+{{template "wizard_steps" .}}
+<div class="login-card wide">
+  <h1>{{call $.Layout.Tr "setup_dns_h"}}</h1>
+  <p>{{call $.Layout.Tr2 "setup_dns_intro" .Domain}}</p>
+  {{if .Error}}<p class="alert error">{{.Error}}</p>{{end}}
   <form method="post" action="/setup/dns">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
-    <label for="dns_provider">DNS provider</label>
+    <label for="dns_provider">{{call $.Layout.Tr "label_provider"}} <em>*</em></label>
     <select id="dns_provider" name="dns_provider">
       {{range .Providers}}
       <option value="{{.Name}}" {{if .Selected}}selected{{end}}>{{.Name}}</option>
       {{end}}
     </select>
-    <label for="acme_email">ACME contact email</label>
-    <input type="email" id="acme_email" name="acme_email" value="{{.Email}}" required>
     {{range .Providers}}
     <fieldset class="provider-fields" data-provider="{{.Name}}" {{if not .Selected}}hidden{{end}}>
-      <legend>{{.Name}} credentials</legend>
+      <legend>{{call $.Layout.Tr2 "provider_credentials" .Name}}</legend>
       {{range .Fields}}
-      <label for="{{.Form}}">{{.Label}}{{if .Optional}} (optional){{end}}</label>
+      <label for="{{.Form}}">{{.Label}}{{if .Optional}} {{call $.Layout.Tr "optional"}}{{else}} <em>*</em>{{end}}</label>
       <input type="text" id="{{.Form}}" name="{{.Form}}" value="{{.Value}}" {{if not .Optional}}required{{end}}>
       {{end}}
     </fieldset>
     {{end}}
-    <button type="submit">Next: review</button>
+    <button type="submit">{{call $.Layout.Tr "next_review"}}</button>
   </form>
 </div>
 <script>

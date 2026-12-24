@@ -40,10 +40,12 @@ func (s *Server) handleUsers(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	s.render(w, http.StatusOK, "users.html", map[string]any{
-		"Layout": s.baseFor(r, "Users", "/users"),
+		"Layout": s.baseFor(r, s.tr(r, "title_users"), "/users"),
 		"Rows":   rows,
 		"CSRF":   sess.csrf,
-		"Error":  r.URL.Query().Get("error"),
+		"Error":  s.trSafe(r, r.URL.Query().Get("error")),
+		"Raw":    r.URL.Query().Get("raw"),
+		"Saved":  r.URL.Query().Get("saved") == "1",
 	})
 }
 
@@ -53,17 +55,17 @@ func (s *Server) handleUserCreate(w http.ResponseWriter, r *http.Request) {
 	role := r.FormValue("role")
 	hash, err := HashPassword(r.FormValue("password"))
 	if err != nil {
-		s.redirectUsers(w, r, "the password must be at least 8 characters")
+		s.redirectUsers(w, r, "err_pw_short")
 		return
 	}
 	switch role {
 	case RoleAdmin, RoleOperator, RoleViewer:
 	default:
-		s.redirectUsers(w, r, "pick a role")
+		s.redirectUsers(w, r, "err_pick_role")
 		return
 	}
 	if username == "" || len(username) > 64 || strings.ContainsAny(username, " \t\r\n") {
-		s.redirectUsers(w, r, "the username must be 1-64 characters without spaces")
+		s.redirectUsers(w, r, "err_username_invalid")
 		return
 	}
 	err = s.store.CreateUser(r.Context(), store.User{
@@ -74,17 +76,26 @@ func (s *Server) handleUserCreate(w http.ResponseWriter, r *http.Request) {
 		CreatedAt:    time.Now().UTC().Format("2006-01-02T15:04:05.000Z"),
 	})
 	if err != nil {
-		s.redirectUsers(w, r, err.Error())
+		// A store error (e.g. a duplicate name) has no catalog key:
+		// pass it through as a raw message.
+		s.redirectUsers(w, r, "", err.Error())
 		return
 	}
 	s.audit(r.Context(), slog.LevelInfo, "user create", s.actorName(r), username, "ok", "role", role)
-	http.Redirect(w, r, "/users", http.StatusSeeOther)
+	http.Redirect(w, r, "/users?saved=1", http.StatusSeeOther)
 }
 
 // redirectUsers sends the browser back to the accounts page with an
-// error message (a redirect, so a refresh does not resubmit).
-func (s *Server) redirectUsers(w http.ResponseWriter, r *http.Request, message string) {
-	http.Redirect(w, r, "/users?error="+url.QueryEscape(message), http.StatusSeeOther)
+// error message (a redirect, so a refresh does not resubmit): key is
+// a catalog key, raw (optional) a literal fallback.
+func (s *Server) redirectUsers(w http.ResponseWriter, r *http.Request, key string, raw ...string) {
+	dest := "/users"
+	if key != "" {
+		dest += "?error=" + url.QueryEscape(key)
+	} else if len(raw) > 0 && raw[0] != "" {
+		dest += "?raw=" + url.QueryEscape(raw[0])
+	}
+	http.Redirect(w, r, dest, http.StatusSeeOther)
 }
 
 // handleUserDelete is POST /users/{id}/delete. Deleting the last
@@ -100,7 +111,7 @@ func (s *Server) handleUserDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	if sess != nil {
 		if target != nil && target.Username == sess.username {
-			s.redirectUsers(w, r, "you cannot delete your own account")
+			s.redirectUsers(w, r, "err_delete_self")
 			return
 		}
 	}

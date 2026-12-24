@@ -362,7 +362,7 @@ func TestDashboardShowsTunnel(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("GET / = %d", resp.StatusCode)
 	}
-	for _, want := range []string{created.Info.Hostname, "tunnels online", "pending jobs"} {
+	for _, want := range []string{created.Info.Hostname, "在线隧道", "待处理任务"} {
 		if !strings.Contains(string(body), want) {
 			t.Fatalf("dashboard misses %q", want)
 		}
@@ -390,7 +390,7 @@ func TestTunnelDetailRenders(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("GET detail = %d", resp.StatusCode)
 	}
-	for _, want := range []string{created.Info.Hostname, "issuing", "Raw record JSON", "Renew now", "Delete"} {
+	for _, want := range []string{created.Info.Hostname, "签发中", "原始记录 JSON", "立即续期", "删除"} {
 		if !strings.Contains(string(body), want) {
 			t.Fatalf("detail page misses %q", want)
 		}
@@ -424,7 +424,7 @@ func TestDeleteFlowSoftDeletesAndRedirects(t *testing.T) {
 	}
 	body, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), "Delete tunnel") {
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), "删除隧道") {
 		t.Fatalf("confirm page = %d", resp.StatusCode)
 	}
 	// POST with the page's CSRF deletes.

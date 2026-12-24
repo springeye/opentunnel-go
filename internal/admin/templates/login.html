@@ -1,15 +1,15 @@
 {{define "login.html"}}
 {{template "head" .}}
 <div class="login-card">
-  <h1>opentunnel-go admin</h1>
-  {{if .Error}}<p class="error">Wrong username or password.</p>{{end}}
+  <h1>opentunnel-go {{call $.Layout.Tr "brand_sub"}}</h1>
+  {{if .Error}}<p class="alert error">{{call $.Layout.Tr "err_login"}}</p>{{end}}
   <form method="post" action="/login">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
-    <label for="username">Username</label>
+    <label for="username">{{call $.Layout.Tr "label_username"}} <em>*</em></label>
     <input type="text" id="username" name="username" autofocus autocomplete="username" required>
-    <label for="password">password</label>
+    <label for="password">{{call $.Layout.Tr "label_password"}} <em>*</em></label>
     <input type="password" id="password" name="password" autocomplete="current-password" required>
-    <button type="submit">Sign in</button>
+    <button type="submit">{{call $.Layout.Tr "sign_in"}}</button>
   </form>
 </div>
 {{template "foot" .}}

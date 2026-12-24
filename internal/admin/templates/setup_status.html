@@ -1,19 +1,15 @@
 {{define "setup_status.html"}}
 {{template "head" .}}
 <div class="login-card">
-  <h1>Setup status</h1>
+  <h1>{{call $.Layout.Tr "setup_status_h"}}</h1>
   {{if eq .Phase "restarting"}}
-  <p>The server is restarting with the new configuration… reload this
-  page in a few seconds.</p>
+  <p>{{call $.Layout.Tr "phase_restarting"}}…</p>
   {{else if eq .Phase "ready"}}
-  <p class="ok">The certificate for your domain is issued and ready.
-  It expires on <strong>{{.Expiry}}</strong> (renewed automatically
-  before then).</p>
-  <p><a href="/login">Sign in</a></p>
+  <p class="alert ok">{{call $.Layout.Tr "status_ready_msg"}}</p>
+  <p>{{call $.Layout.Tr2 "expiry_on" .Expiry}} — {{call $.Layout.Tr "status_renew_auto"}}</p>
+  <p><a class="button" href="/login">{{call $.Layout.Tr "status_sign_in"}}</a></p>
   {{else}}
-  <p>The certificate for your domain is being issued
-  ({{.Pending}} job(s) pending). This usually takes a few seconds;
-  reload to refresh.</p>
+  <p>{{call $.Layout.Tr "status_issuing_msg"}}</p>
   {{end}}
 </div>
 {{template "foot" .}}

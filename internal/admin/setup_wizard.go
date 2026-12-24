@@ -1,58 +1,71 @@
-// The setup wizard's configuration steps (M9): domain, DNS provider
-// with its credentials, ACME email, a confirmation summary, then the
-// apply that writes data/config.json. They run behind a fresh admin
-// session (created in setup.go). The values collected here mirror the
-// DNS provider credentials in internal/config one to one.
+// The setup wizard's configuration steps (M9, M10): domain, DNS
+// provider with its credentials, ACME email, a confirmation summary,
+// then the apply that writes data/config.json. They run behind a
+// fresh admin session (created in setup.go). The values collected
+// here mirror the DNS provider credentials in internal/config one to
+// one. Every piece of user-visible text is translated through the
+// i18n catalog.
 package admin
 
 import (
 	"log/slog"
 	"net/http"
-	"net/url"
 	"sort"
 	"strings"
 
 	"github.com/springeye/opentunnel-go/internal/config"
 )
 
-// credField is one credential input: the form name, its label, and
-// whether it can be left empty. Value holds the stashed value when
-// rendering.
+// credField is one credential input: the form name, its label key in
+// the i18n catalog, and whether it can be left empty. Value holds the
+// stashed value when rendering; Label the translated label.
 type credField struct {
 	Form     string
+	LabelKey string
 	Label    string
 	Value    string
 	Optional bool
 }
 
+// trField translates one credential definition for the viewer.
+func (s *Server) trField(r *http.Request, def credField) credField {
+	return credField{
+		Form:     "cred_" + def.Form,
+		LabelKey: def.LabelKey,
+		Label:    s.tr(r, def.LabelKey),
+		Optional: def.Optional,
+	}
+}
+
 // providerFields maps each DNS provider to its credential inputs (the
-// same fields the environment variables provide).
+// same fields the environment variables provide); LabelKey indexes
+// the i18n catalog.
 var providerFields = map[string][]credField{
 	"cloudflare": {
-		{"cloudflare_zone_id", "Zone ID", "cloudflare_zone_id", false},
-		{"cloudflare_api_token", "API token (Zone:DNS:Edit)", "cloudflare_api_token", false},
+		{Form: "cloudflare_zone_id", LabelKey: "cred_cf_zone"},
+		{Form: "cloudflare_api_token", LabelKey: "cred_cf_token"},
 	},
 	"dnspod": {
-		{"dnspod_id", "Token ID", "dnspod_id", false},
-		{"dnspod_key", "Token key", "dnspod_key", false},
+		{Form: "dnspod_id", LabelKey: "cred_dnspod_id"},
+		{Form: "dnspod_key", LabelKey: "cred_dnspod_key"},
 	},
 	"aliyun": {
-		{"aliyun_access_key_id", "AccessKey ID", "aliyun_access_key_id", false},
-		{"aliyun_access_key_secret", "AccessKey secret", "aliyun_access_key_secret", false},
+		{Form: "aliyun_access_key_id", LabelKey: "cred_aliyun_id"},
+		{Form: "aliyun_access_key_secret", LabelKey: "cred_aliyun_secret"},
 	},
 	"route53": {
-		{"aws_access_key_id", "AccessKey ID", "aws_access_key_id", false},
-		{"aws_secret_access_key", "Secret access key", "aws_secret_access_key", false},
-		{"aws_session_token", "Session token", "aws_session_token", true},
-		{"aws_route53_hosted_zone_id", "Hosted zone ID", "aws_route53_hosted_zone_id", false},
+		{Form: "aws_access_key_id", LabelKey: "cred_aws_id"},
+		{Form: "aws_secret_access_key", LabelKey: "cred_aws_secret"},
+		{Form: "aws_session_token", LabelKey: "cred_aws_token", Optional: true},
+		{Form: "aws_route53_hosted_zone_id", LabelKey: "cred_aws_zone"},
 	},
 	"huawei": {
-		{"huawei_access_key", "Access key (AK)", "huawei_access_key", false},
-		{"huawei_secret_key", "Secret key (SK)", "huawei_secret_key", false},
-		{"huawei_zone_id", "Zone ID", "huawei_zone_id", true},
+		{Form: "huawei_access_key", LabelKey: "cred_huawei_ak"},
+		{Form: "huawei_secret_key", LabelKey: "cred_huawei_sk"},
+		{Form: "huawei_zone_id", LabelKey: "cred_huawei_zone", Optional: true},
 	},
 	"exec": {
-		{"dns_hook", "Hook executable (runs as <hook> create|delete <name> <value>)", "dns_hook", false},
+		{Form: "dns_hook", LabelKey: "cred_hook"},
 	},
 }
 
@@ -70,14 +83,15 @@ func (s *Server) wizard(r *http.Request) *wizardState {
 	return &wizardState{Fields: map[string]string{}}
 }
 
-// handleSetupDomain is GET /setup/domain: step 2, the public domain.
+// handleSetupDomain is GET /setup/domain: step 1, the public domain.
 func (s *Server) handleSetupDomain(w http.ResponseWriter, r *http.Request) {
 	wiz := s.wizard(r)
 	s.render(w, http.StatusOK, "setup_domain.html", map[string]any{
-		"Layout": s.baseFor(r, "Setup: domain", "/setup/domain"),
+		"Layout": s.baseFor(r, s.tr(r, "setup_domain_h"), "/setup/domain"),
+		"Step":   1,
 		"CSRF":   s.session(r).csrf,
 		"Domain": wiz.Domain,
-		"Error":  r.URL.Query().Get("error"),
+		"Error":  s.trSafe(r, r.URL.Query().Get("error")),
 	})
 }
 
@@ -91,15 +105,16 @@ func (s *Server) handleSetupDomainPost(w http.ResponseWriter, r *http.Request) {
 	}
 	domain := strings.ToLower(strings.TrimSpace(r.FormValue("domain")))
 	if domain == "" || strings.ContainsAny(domain, " \t/") {
-		http.Redirect(w, r, "/setup/domain?error="+url.QueryEscape("enter the server's public domain"), http.StatusSeeOther)
+		http.Redirect(w, r, "/setup/domain?error=err_domain", http.StatusSeeOther)
 		return
 	}
 	s.wizard(r).Domain = domain
 	http.Redirect(w, r, "/setup/dns", http.StatusSeeOther)
 }
 
-// handleSetupDNS is GET /setup/dns: step 3, provider, credentials,
-// email. The page's small script shows the chosen provider's fields.
+// handleSetupDNS is GET /setup/dns: step 2, provider and its
+// credentials. The page's small script shows the chosen provider's
+// fields.
 func (s *Server) handleSetupDNS(w http.ResponseWriter, r *http.Request) {
 	wiz := s.wizard(r)
 	if wiz.Domain == "" {
@@ -113,11 +128,10 @@ func (s *Server) handleSetupDNS(w http.ResponseWriter, r *http.Request) {
 	fields := map[string][]credField{}
 	for name, defs := range providerFields {
 		shown := make([]credField, len(defs))
-		copy(shown, defs)
-		for i := range shown {
-			shown[i].Form = "cred_" + shown[i].Form
+		for i, def := range defs {
+			shown[i] = s.trField(r, def)
 			if wiz.Fields != nil {
-				shown[i].Value = wiz.Fields[strings.TrimPrefix(shown[i].Form, "cred_")]
+				shown[i].Value = wiz.Fields[def.Form]
 			}
 		}
 		fields[name] = shown
@@ -137,40 +151,63 @@ func (s *Server) handleSetupDNS(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	s.render(w, http.StatusOK, "setup_dns.html", map[string]any{
-		"Layout":    s.baseFor(r, "Setup: certificate issuance", "/setup/dns"),
+		"Layout":    s.baseFor(r, s.tr(r, "setup_dns_h"), "/setup/dns"),
+		"Step":      2,
 		"CSRF":      s.session(r).csrf,
 		"Providers": providers,
 		"Provider":  provider,
-		"Email":     wiz.Email,
-		"Error":     r.URL.Query().Get("error"),
+		"Domain":    wiz.Domain,
+		"Error":     s.trSafe(r, r.URL.Query().Get("error")),
 	})
 }
 
 // handleSetupDNSPost is POST /setup/dns: validate and stash.
 func (s *Server) handleSetupDNSPost(w http.ResponseWriter, r *http.Request) {
 	provider := r.FormValue("dns_provider")
-	if _, ok := providerFields[provider]; !ok {
-		http.Redirect(w, r, "/setup/dns?error="+url.QueryEscape("pick a DNS provider"), http.StatusSeeOther)
+	defs, ok := providerFields[provider]
+	if !ok {
+		http.Redirect(w, r, "/setup/dns?error=err_pick_provider", http.StatusSeeOther)
 		return
 	}
 	fields := map[string]string{}
-	for _, def := range providerFields[provider] {
+	for _, def := range defs {
 		value := strings.TrimSpace(r.FormValue("cred_" + def.Form))
 		if value == "" && !def.Optional {
-			http.Redirect(w, r, "/setup/dns?error="+url.QueryEscape("fill in "+def.Label), http.StatusSeeOther)
+			http.Redirect(w, r, "/setup/dns?error=err_fill&arg="+def.LabelKey, http.StatusSeeOther)
 			return
 		}
 		fields[def.Form] = value
 	}
-	email := strings.TrimSpace(r.FormValue("acme_email"))
-	if email == "" || !strings.Contains(email, "@") {
-		http.Redirect(w, r, "/setup/dns?error="+url.QueryEscape("enter the ACME contact email"), http.StatusSeeOther)
-		return
-	}
 	wiz := s.wizard(r)
 	wiz.Provider = provider
 	wiz.Fields = fields
-	wiz.Email = email
+	http.Redirect(w, r, "/setup/email", http.StatusSeeOther)
+}
+
+// handleSetupEmail is GET /setup/email: step 3, the ACME contact.
+func (s *Server) handleSetupEmail(w http.ResponseWriter, r *http.Request) {
+	wiz := s.wizard(r)
+	if wiz.Domain == "" || wiz.Provider == "" {
+		http.Redirect(w, r, "/setup/domain", http.StatusSeeOther)
+		return
+	}
+	s.render(w, http.StatusOK, "setup_email.html", map[string]any{
+		"Layout": s.baseFor(r, s.tr(r, "setup_email_h"), "/setup/email"),
+		"Step":   3,
+		"CSRF":   s.session(r).csrf,
+		"Email":  wiz.Email,
+		"Error":  s.trSafe(r, r.URL.Query().Get("error")),
+	})
+}
+
+// handleSetupEmailPost is POST /setup/email: validate and stash.
+func (s *Server) handleSetupEmailPost(w http.ResponseWriter, r *http.Request) {
+	email := strings.TrimSpace(r.FormValue("acme_email"))
+	if email == "" || !strings.Contains(email, "@") {
+		http.Redirect(w, r, "/setup/email?error=err_email", http.StatusSeeOther)
+		return
+	}
+	s.wizard(r).Email = email
 	http.Redirect(w, r, "/setup/confirm", http.StatusSeeOther)
 }
 
@@ -186,19 +223,19 @@ func (s *Server) handleSetupConfirm(w http.ResponseWriter, r *http.Request) {
 		Value string
 	}
 	rows := []summaryRow{
-		{"Domain", wiz.Domain},
-		{"Issuer", "acme (Let's Encrypt by default)"},
-		{"DNS provider", wiz.Provider},
-		{"ACME email", wiz.Email},
+		{s.tr(r, "sum_domain"), wiz.Domain},
+		{s.tr(r, "sum_issuer"), s.tr(r, "issuer_acme")},
+		{s.tr(r, "sum_dns"), wiz.Provider},
+		{s.tr(r, "sum_email"), wiz.Email},
 	}
 	// The credential fields in a stable order, values masked.
 	defs := append([]credField{}, providerFields[wiz.Provider]...)
 	sort.Slice(defs, func(i, j int) bool { return defs[i].Form < defs[j].Form })
 	for _, def := range defs {
 		value := wiz.Fields[def.Form]
-		display := "set"
+		display := s.tr(r, "set")
 		if value == "" {
-			display = "(empty)"
+			display = s.tr(r, "unset")
 		} else if def.Form != "dns_hook" && def.Form != "aws_route53_hosted_zone_id" && def.Form != "huawei_zone_id" {
 			// Mask secret-looking values except for hook/zone identifiers.
 			if len(value) > 6 {
@@ -207,10 +244,11 @@ func (s *Server) handleSetupConfirm(w http.ResponseWriter, r *http.Request) {
 		} else {
 			display = value
 		}
-		rows = append(rows, summaryRow{Label: def.Label, Value: display})
+		rows = append(rows, summaryRow{Label: s.tr(r, def.LabelKey), Value: display})
 	}
 	s.render(w, http.StatusOK, "setup_confirm.html", map[string]any{
-		"Layout": s.baseFor(r, "Setup: confirm", "/setup/confirm"),
+		"Layout": s.baseFor(r, s.tr(r, "setup_confirm_h"), "/setup/confirm"),
+		"Step":   4,
 		"CSRF":   s.session(r).csrf,
 		"Rows":   rows,
 	})
@@ -282,7 +320,7 @@ func (s *Server) handleSetupApply(w http.ResponseWriter, r *http.Request) {
 		slog.Error("setup marker", "err", err)
 	}
 	s.render(w, http.StatusOK, "setup_restarting.html", map[string]any{
-		"Layout":      s.baseFor(r, "Setup: applying", "/setup/apply"),
+		"Layout":      s.baseFor(r, s.tr(r, "applying_title"), "/setup/apply"),
 		"ConfigPath":  s.configFile,
 		"WillRestart": s.restart != nil,
 	})

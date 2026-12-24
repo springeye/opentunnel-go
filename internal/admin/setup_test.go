@@ -214,7 +214,7 @@ func TestUserCreateAndDuplicate(t *testing.T) {
 	resp = form(t, srv, "/users/new", url.Values{
 		"csrf": {csrf}, "username": {"ops"}, "password": {testPassword}, "role": {RoleViewer},
 	}, client)
-	if loc := resp.Header.Get("Location"); resp.StatusCode != http.StatusSeeOther || !strings.Contains(loc, "error=") {
+	if loc := resp.Header.Get("Location"); resp.StatusCode != http.StatusSeeOther || !(strings.Contains(loc, "error=") || strings.Contains(loc, "raw=")) {
 		t.Fatalf("duplicate user = %d (%s), want an error redirect", resp.StatusCode, loc)
 	}
 	resp.Body.Close()

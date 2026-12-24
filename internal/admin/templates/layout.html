@@ -1,30 +1,44 @@
 {{define "head"}}<!doctype html>
-<html lang="en">
+<html lang="{{.Layout.Lang}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{.Layout.Title}} · opentunnel-go admin</title>
+<title>{{.Layout.Title}} · opentunnel-go {{call $.Layout.Tr "brand_sub"}}</title>
 <link rel="stylesheet" href="/assets/admin.css">
+<script>window.ADMIN_I18N = {{.Layout.I18N}};</script>
 </head>
 <body>
 <header class="topbar">
-  <a class="brand" href="/">opentunnel-go <span>admin</span></a>
+  <a class="brand" href="/">opentunnel-go <span>{{call $.Layout.Tr "brand_sub"}}</span></a>
   <nav>
-    <a href="/" {{if eq .Layout.Path "/"}}class="here"{{end}}>Tunnels</a>
-    <a href="/jobs" {{if eq .Layout.Path "/jobs"}}class="here"{{end}}>Jobs</a>
-    <a href="/logs" {{if eq .Layout.Path "/logs"}}class="here"{{end}}>Logs</a>
-    <a href="/live" {{if eq .Layout.Path "/live"}}class="here"{{end}}>Live</a>
-    <a href="/export">Export</a>
-    {{if eq .Layout.Role "admin"}}<a href="/users" {{if eq .Layout.Path "/users"}}class="here"{{end}}>Users</a>{{end}}
+    <a href="/" {{if eq .Layout.Path "/"}}class="here"{{end}}>{{call $.Layout.Tr "nav_tunnels"}}</a>
+    <a href="/jobs" {{if eq .Layout.Path "/jobs"}}class="here"{{end}}>{{call $.Layout.Tr "nav_jobs"}}</a>
+    <a href="/logs" {{if eq .Layout.Path "/logs"}}class="here"{{end}}>{{call $.Layout.Tr "nav_logs"}}</a>
+    <a href="/live" {{if eq .Layout.Path "/live"}}class="here"{{end}}>{{call $.Layout.Tr "nav_live"}}</a>
+    <a href="/export">{{call $.Layout.Tr "nav_export"}}</a>
+    {{if .Layout.CanUsers}}<a href="/users" {{if eq .Layout.Path "/users"}}class="here"{{end}}>{{call $.Layout.Tr "nav_users"}}</a>{{end}}
   </nav>
-  {{if .Layout.Logout}}<a class="logout" href="/logout">Sign out</a>{{end}}
+  {{if eq .Layout.Lang "zh-CN"}}
+  <a class="lang" href="/lang/en?back={{.Layout.Path}}">English</a>
+  {{else}}
+  <a class="lang" href="/lang/zh-CN?back={{.Layout.Path}}">中文</a>
+  {{end}}
+  {{if .Layout.Logout}}<span class="who">{{.Layout.User}}</span> <a class="logout" href="/logout">{{call $.Layout.Tr "sign_out"}}</a>{{end}}
 </header>
 <main>
 {{end}}
 
 {{define "foot"}}
 </main>
+<div id="toasts"></div>
 <script src="/assets/admin.js"></script>
 </body>
 </html>
 {{end}}
+
+{{define "wizard_steps"}}{{if .Step}}<ol class="wizard-steps" data-step="{{.Step}}">
+  <li class="step {{if eq .Step 1}}current{{else if gt .Step 1}}done{{end}}"><span class="dot">1</span>{{call $.Layout.Tr "step_domain"}}</li>
+  <li class="step {{if eq .Step 2}}current{{else if gt .Step 2}}done{{end}}"><span class="dot">2</span>{{call $.Layout.Tr "step_dns"}}</li>
+  <li class="step {{if eq .Step 3}}current{{else if gt .Step 3}}done{{end}}"><span class="dot">3</span>{{call $.Layout.Tr "step_email"}}</li>
+  <li class="step {{if eq .Step 4}}current{{end}}"><span class="dot">4</span>{{call $.Layout.Tr "step_review"}}</li>
+</ol>{{end}}{{end}}

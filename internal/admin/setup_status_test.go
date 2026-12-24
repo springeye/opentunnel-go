@@ -31,7 +31,7 @@ func TestSetupStatusGatedByMarker(t *testing.T) {
 		t.Fatalf("GET /setup/status: %v", err)
 	}
 	body := bodyText(resp)
-	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "issued") {
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "签发证书") {
 		t.Fatalf("GET /setup/status = %d %q, want the issuing state", resp.StatusCode, body)
 	}
 	// A retired marker closes the page again.

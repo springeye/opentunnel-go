@@ -1,24 +1,31 @@
 {{define "jobs.html"}}
 {{template "head" .}}
-<div class="cards">
-  <div class="card"><div class="num">{{.Pending}}</div><div class="label">pending</div></div>
-  <div class="card"><div class="num">{{.Done}}</div><div class="label">done</div></div>
-  <div class="card"><div class="num">{{.Failed}}</div><div class="label">failed</div></div>
-  <div class="card"><div class="num">{{.Abandoned}}</div><div class="label">abandoned</div></div>
+<div class="cards" data-jobs>
+  <div class="card"><div class="num">{{.Pending}}</div><div class="label">{{call $.Layout.Tr "job_pending"}}</div></div>
+  <div class="card"><div class="num">{{.Done}}</div><div class="label">{{call $.Layout.Tr "job_done"}}</div></div>
+  <div class="card"><div class="num">{{.Failed}}</div><div class="label">{{call $.Layout.Tr "job_failed"}}</div></div>
+  <div class="card"><div class="num">{{.Abandoned}}</div><div class="label">{{call $.Layout.Tr "job_abandoned"}}</div></div>
   <div class="card">
-    {{if .LimitOff}}<div class="num">off</div><div class="label">backlog limit</div>
-    {{else}}<div class="num">{{.Pending}}/{{.Limit}}</div><div class="label">pending vs ISSUANCE_BACKLOG_LIMIT{{if .Backlogged}} — BACKLOGGED{{end}}</div>{{end}}
+    {{if .LimitOff}}<div class="num">{{call $.Layout.Tr "off"}}</div><div class="label">{{call $.Layout.Tr "backlog_limit"}}</div>
+    {{else}}<div class="num">{{.Pending}}/{{.Limit}}</div><div class="label">{{call $.Layout.Tr "pending_vs_limit"}}{{if .Backlogged}} <strong class="error">{{call $.Layout.Tr "backlogged"}}</strong>{{end}}</div>{{end}}
   </div>
 </div>
-<table class="list">
-  <thead><tr><th>Certificate</th><th>Tunnel</th><th>Kind</th><th>Status</th><th>Attempts</th><th>Next run</th><th>Lease</th><th>Last error</th><th>Created</th></tr></thead>
+<table class="list" id="jobs-table" {{if .Active}}data-autorefresh="3000"{{end}}>
+  <thead><tr><th>{{call $.Layout.Tr "th_cert"}}</th><th>{{call $.Layout.Tr "th_tunnel"}}</th><th>{{call $.Layout.Tr "th_kind"}}</th><th>{{call $.Layout.Tr "th_status"}}</th><th>{{call $.Layout.Tr "th_attempts"}}</th><th>{{call $.Layout.Tr "th_next_run"}}</th><th>{{call $.Layout.Tr "th_lease"}}</th><th>{{call $.Layout.Tr "th_last_error"}}</th><th>{{call $.Layout.Tr "th_created"}}</th></tr></thead>
   <tbody>
+  {{template "jobs_rows_body" .}}
+  </tbody>
+</table>
+{{template "foot" .}}
+{{end}}
+
+{{define "jobs_rows_body"}}
   {{range .Rows}}
     <tr>
       <td><code>{{.CertificateID}}</code></td>
-      <td>{{if .TunnelID}}<a href="/tunnel/{{.TunnelID}}">{{.TunnelID}}</a>{{else}}<em>server</em>{{end}}</td>
+      <td>{{if .TunnelID}}<a href="/tunnel/{{.TunnelID}}">{{.TunnelID}}</a>{{else}}<em>{{call $.Layout.Tr "em_server"}}</em>{{end}}</td>
       <td>{{.Kind}}</td>
-      <td><span class="badge job-{{.Status}}">{{.Status}}</span></td>
+      <td><span class="badge state-{{.Status}}">{{call $.Layout.Tr (print "job_status_" .Status)}}</span></td>
       <td>{{.Attempts}}</td>
       <td>{{.RunAt}}</td>
       <td>{{.Lease}}</td>
@@ -26,9 +33,8 @@
       <td>{{.CreatedAt}}</td>
     </tr>
   {{else}}
-    <tr><td colspan="9" class="empty">No jobs recorded.</td></tr>
+    <tr><td colspan="9" class="empty">{{call $.Layout.Tr "empty_jobs"}}</td></tr>
   {{end}}
-  </tbody>
-</table>
-{{template "foot" .}}
 {{end}}
+
+{{define "jobs_rows.html"}}{{template "jobs_rows_body" .}}{{end}}

@@ -120,7 +120,7 @@ func (s *Server) handleLoginPage(w http.ResponseWriter, r *http.Request) {
 	}
 	csrf := s.csrfCookieValue(w, r)
 	s.render(w, http.StatusOK, "login.html", map[string]any{
-		"Layout": layout{Title: "Sign in", Path: "/login"},
+		"Layout": s.base(r, s.tr(r, "title_login"), "/login"),
 		"CSRF":   csrf,
 		"Error":  r.URL.Query().Get("error") == "1",
 	})

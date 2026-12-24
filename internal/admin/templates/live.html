@@ -1,23 +1,23 @@
 {{define "live.html"}}
 {{template "head" .}}
-<h1>Live monitor <small>(1s polling of /live/stats)</small></h1>
+<h1>{{call $.Layout.Tr "title_live"}} <small>{{call $.Layout.Tr "live_sub"}}</small></h1>
 <div class="cards">
-  <div class="card"><div class="num" id="stat-online">–</div><div class="label">tunnels online</div></div>
-  <div class="card"><div class="num" id="stat-bridges">–</div><div class="label">bridges</div></div>
-  <div class="card"><div class="num" id="stat-active">–</div><div class="label">active connections</div></div>
-  <div class="card"><div class="num" id="stat-pending">–</div><div class="label">pending jobs</div></div>
+  <div class="card"><div class="num" id="stat-online">–</div><div class="label">{{call $.Layout.Tr "card_online"}}</div></div>
+  <div class="card"><div class="num" id="stat-bridges">–</div><div class="label">{{call $.Layout.Tr "card_bridges"}}</div></div>
+  <div class="card"><div class="num" id="stat-active">–</div><div class="label">{{call $.Layout.Tr "card_active"}}</div></div>
+  <div class="card"><div class="num" id="stat-pending">–</div><div class="label">{{call $.Layout.Tr "card_pending"}}</div></div>
 </div>
 <canvas id="chart" width="920" height="260"></canvas>
 <dl class="legend">
-  <dt><span class="swatch c1"></span> active connections</dt>
-  <dt><span class="swatch c2"></span> bytes/s (in + out)</dt>
+  <dt><span class="swatch c1"></span> {{call $.Layout.Tr "legend_conns"}}</dt>
+  <dt><span class="swatch c2"></span> {{call $.Layout.Tr "legend_rate"}}</dt>
 </dl>
 <table class="kv" id="counters">
-  <tr><th>Bytes in</th><td id="c-bin">–</td><th>Bytes out</th><td id="c-bout">–</td></tr>
-  <tr><th>Conns opened</th><td id="c-open">–</td><th>Conns closed</th><td id="c-close">–</td></tr>
-  <tr><th>Resets: client_io</th><td id="c-io">–</td><th>visitor_stall</th><td id="c-stall">–</td></tr>
-  <tr><th>idle</th><td id="c-idle">–</td><th>backlog</th><td id="c-backlog">–</td></tr>
-  <tr><th>Rate-limited events</th><td id="c-rate">–</td><th>Jobs done/failed</th><td id="c-jobs">–</td></tr>
+  <tr><th>{{call $.Layout.Tr "kv_bytes_in"}}</th><td id="c-bin">–</td><th>{{call $.Layout.Tr "kv_bytes_out"}}</th><td id="c-bout">–</td></tr>
+  <tr><th>{{call $.Layout.Tr "kv_opened"}}</th><td id="c-open">–</td><th>{{call $.Layout.Tr "kv_closed"}}</th><td id="c-close">–</td></tr>
+  <tr><th>{{call $.Layout.Tr "kv_reset_io"}}</th><td id="c-io">–</td><th>{{call $.Layout.Tr "kv_reset_stall"}}</th><td id="c-stall">–</td></tr>
+  <tr><th>{{call $.Layout.Tr "kv_idle"}}</th><td id="c-idle">–</td><th>{{call $.Layout.Tr "kv_backlog"}}</th><td id="c-backlog">–</td></tr>
+  <tr><th>{{call $.Layout.Tr "kv_rate"}}</th><td id="c-rate">–</td><th>{{call $.Layout.Tr "kv_jobs"}}</th><td id="c-jobs">–</td></tr>
 </table>
 {{template "foot" .}}
 {{end}}

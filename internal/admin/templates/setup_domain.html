@@ -1,18 +1,20 @@
 {{define "setup_domain.html"}}
 {{template "head" .}}
+{{template "wizard_steps" .}}
 <div class="login-card">
-  <h1>Setup · 1 of 3 · Domain</h1>
-  {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
+  <h1>{{call $.Layout.Tr "setup_domain_h"}}</h1>
+  <p>{{call $.Layout.Tr "setup_domain_intro"}}</p>
+  {{if .Error}}<p class="alert error">{{.Error}}</p>{{end}}
   <form method="post" action="/setup/domain">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
-    <label for="domain">Public domain (clients connect to it on :8443)</label>
+    <label for="domain">{{call $.Layout.Tr "setup_domain_h"}} <em>*</em></label>
     <input type="text" id="domain" name="domain" value="{{.Domain}}" required placeholder="tunnel.example.com">
-    <button type="submit">Next: certificate issuance</button>
+    <button type="submit">{{call $.Layout.Tr "next_dns"}}</button>
   </form>
   <form method="post" action="/setup/domain" class="stack">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <input type="hidden" name="skip" value="1">
-    <button class="secondary" type="submit">Skip — keep the local test CA (development only)</button>
+    <button class="secondary" type="submit">{{call $.Layout.Tr "skip_local"}}</button>
   </form>
 </div>
 {{template "foot" .}}

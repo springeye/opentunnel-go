@@ -1,47 +1,47 @@
 {{define "tunnel.html"}}
 {{template "head" .}}
-<h1>Tunnel {{.T.ID}} {{if .T.DeletedAt}}<span class="badge offline">deleted</span>{{end}}</h1>
+<h1>{{call $.Layout.Tr2 "tunnel_title" .T.ID}} {{if .T.DeletedAt}}<span class="badge dim">{{call $.Layout.Tr "badge_deleted"}}</span>{{end}}</h1>
 
 <div class="grid2">
   <section>
-    <h2>Record</h2>
+    <h2>{{call $.Layout.Tr "sec_record"}}</h2>
     <table class="kv">
-      <tr><th>Hostname</th><td><code>{{.T.Hostname}}</code></td></tr>
-      <tr><th>State</th><td>{{if .T.Online}}<span class="badge online">online</span>{{else}}<span class="badge offline">offline</span>{{end}} {{.T.State}}</td></tr>
-      <tr><th>Created</th><td>{{.T.CreatedAt}}</td></tr>
-      <tr><th>Last connected</th><td>{{.T.LastSeen}}</td></tr>
-      {{if .T.DeletedAt}}<tr><th>Deleted</th><td>{{.T.DeletedAt}}</td></tr>{{end}}
+      <tr><th>{{call $.Layout.Tr "kv_hostname"}}</th><td><code>{{.T.Hostname}}</code></td></tr>
+      <tr><th>{{call $.Layout.Tr "th_state"}}</th><td>{{if .T.Online}}<span class="badge ok">{{call $.Layout.Tr "badge_online"}}</span>{{else}}<span class="badge dim">{{call $.Layout.Tr "badge_offline"}}</span>{{end}} {{.T.State}}</td></tr>
+      <tr><th>{{call $.Layout.Tr "kv_created"}}</th><td>{{.T.CreatedAt}}</td></tr>
+      <tr><th>{{call $.Layout.Tr "th_last_seen"}}</th><td>{{.T.LastSeen}}</td></tr>
+      {{if .T.DeletedAt}}<tr><th>{{call $.Layout.Tr "kv_deleted"}}</th><td>{{.T.DeletedAt}}</td></tr>{{end}}
     </table>
 
-    <h2>Certificate</h2>
+    <h2>{{call $.Layout.Tr "sec_certificate"}}</h2>
     {{if .T.CertID}}
     <table class="kv">
-      <tr><th>ID</th><td><code>{{.T.CertID}}</code></td></tr>
-      <tr><th>State</th><td><span class="badge cert-{{.T.CertState}}">{{.T.CertState}}</span></td></tr>
-      {{if .T.CertExpiry}}<tr><th>Expires</th><td>{{.T.CertExpiry}}</td></tr>{{end}}
-      {{if .T.ChainSummary}}<tr><th>Chain</th><td>{{.T.ChainSummary}}</td></tr>{{end}}
-      {{if .T.CertFailed}}<tr><th>Failure</th><td class="error">{{.T.CertFailed}}</td></tr>{{end}}
+      <tr><th>{{call $.Layout.Tr "kv_cert_id"}}</th><td><code>{{.T.CertID}}</code></td></tr>
+      <tr><th>{{call $.Layout.Tr "th_state"}}</th><td><span class="badge state-{{.T.CertState}}">{{call $.Layout.Tr (print "cert_state_" .T.CertState)}}</span></td></tr>
+      {{if .T.CertExpiry}}<tr><th>{{call $.Layout.Tr "kv_expires"}}</th><td>{{.T.CertExpiry}}</td></tr>{{end}}
+      {{if .T.ChainSummary}}<tr><th>{{call $.Layout.Tr "kv_chain"}}</th><td>{{.T.ChainSummary}}</td></tr>{{end}}
+      {{if .T.CertFailed}}<tr><th>{{call $.Layout.Tr "kv_failure"}}</th><td class="error">{{.T.CertFailed}}</td></tr>{{end}}
     </table>
-    {{else}}<p>No certificate bound.</p>{{end}}
+    {{else}}<p class="empty">{{call $.Layout.Tr "no_cert"}}</p>{{end}}
 
-    <h2>CSR identifiers</h2>
+    <h2>{{call $.Layout.Tr "sec_identifiers"}}</h2>
     <p>{{range .T.Identifiers}}<code>{{.}}</code> {{end}}</p>
   </section>
 
   <section>
-    <h2>Operations</h2>
-    {{if not .T.DeletedAt}}
-    <form method="post" action="/tunnel/{{.T.ID}}/renew" class="inline">
+    <h2>{{call $.Layout.Tr "sec_operations"}}</h2>
+    {{if and (not .T.DeletedAt) .Layout.CanWrite}}
+    <form method="post" action="/tunnel/{{.T.ID}}/renew" class="inline" data-renew>
       <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <button type="submit" {{if .T.RenewDisabled}}disabled{{end}}>Renew now</button>
+      <button type="submit" {{if .T.RenewDisabled}}disabled{{end}}>{{call $.Layout.Tr "renew_now"}}</button>
     </form>
-    <a class="button danger" href="/tunnel/{{.T.ID}}/delete">Delete…</a>
+    <a class="button danger" href="/tunnel/{{.T.ID}}/delete">{{call $.Layout.Tr "delete_btn"}}</a>
     {{end}}
 
-    <h2>Bridge sessions</h2>
+    <h2>{{call $.Layout.Tr "sec_sessions"}}</h2>
     {{if .T.Sessions}}
     <table class="list">
-      <thead><tr><th>Session</th><th>Routes</th><th>Conns</th><th>Last seen</th><th></th></tr></thead>
+      <thead><tr><th>{{call $.Layout.Tr "th_session"}}</th><th>{{call $.Layout.Tr "th_routes"}}</th><th>{{call $.Layout.Tr "th_conns"}}</th><th>{{call $.Layout.Tr "th_last_seen"}}</th><th></th></tr></thead>
       <tbody>
       {{range .T.Sessions}}
         <tr>
@@ -49,28 +49,28 @@
           <td>{{.Routes}}</td>
           <td>{{.Conns}}</td>
           <td>{{.LastSeen}}</td>
-          <td>{{if .Attached}}<span class="badge online">attached</span>{{else}}<span class="badge offline">registering</span>{{end}}</td>
+          <td>{{if .Attached}}<span class="badge ok">{{call $.Layout.Tr "badge_attached"}}</span>{{else}}<span class="badge warn">{{call $.Layout.Tr "badge_registering"}}</span>{{end}}</td>
         </tr>
       {{end}}
       </tbody>
     </table>
-    {{else}}<p>No live bridge sessions ({{.T.Claims}} claimed route(s)).</p>{{end}}
+    {{else}}<p class="empty">{{call $.Layout.Tr2 "no_sessions" .T.Claims}}</p>{{end}}
 
-    <h2>Connections</h2>
+    <h2>{{call $.Layout.Tr "sec_connections"}}</h2>
     {{if .T.Conns}}
     <table class="list">
-      <thead><tr><th>Conn</th><th>Visitor</th><th>Bytes in</th><th>Bytes out</th></tr></thead>
+      <thead><tr><th>{{call $.Layout.Tr "th_conn"}}</th><th>{{call $.Layout.Tr "th_visitor"}}</th><th>{{call $.Layout.Tr "th_in"}}</th><th>{{call $.Layout.Tr "th_out"}}</th></tr></thead>
       <tbody>
       {{range .T.Conns}}
         <tr><td>#{{.Conn}}</td><td><code>{{.Peer}}</code></td><td>{{.In}}</td><td>{{.Out}}</td></tr>
       {{end}}
       </tbody>
     </table>
-    {{else}}<p>No carried connections.</p>{{end}}
+    {{else}}<p class="empty">{{call $.Layout.Tr "no_conns"}}</p>{{end}}
   </section>
 </div>
 
-<details><summary>Raw record JSON</summary>
+<details><summary>{{call $.Layout.Tr "raw_json"}}</summary>
 <pre class="raw">{{.T.Raw}}</pre>
 </details>
 {{template "foot" .}}

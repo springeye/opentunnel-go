@@ -1,20 +1,22 @@
 {{define "users.html"}}
 {{template "head" .}}
-<h1>Users</h1>
-{{if .Error}}<p class="error">{{.Error}}</p>{{end}}
+<h1>{{call $.Layout.Tr "title_users"}}</h1>
+{{if .Saved}}<p class="alert ok">{{call $.Layout.Tr "users_saved"}}</p>{{end}}
+{{if .Error}}<p class="alert error">{{.Error}}</p>{{end}}
+{{if .Raw}}<p class="alert error">{{.Raw}}</p>{{end}}
 <table>
-  <thead><tr><th>Username</th><th>Role</th><th>Created</th><th></th></tr></thead>
+  <thead><tr><th>{{call $.Layout.Tr "th_username"}}</th><th>{{call $.Layout.Tr "th_role"}}</th><th>{{call $.Layout.Tr "th_created"}}</th><th></th></tr></thead>
   <tbody>
   {{range .Rows}}
     <tr>
-      <td>{{.Username}}{{if .Self}} <span class="badge">you</span>{{end}}</td>
+      <td>{{.Username}}{{if .Self}} <span class="badge dim">{{call $.Layout.Tr "badge_you"}}</span>{{end}}</td>
       <td>{{.Role}}</td>
       <td>{{.CreatedAt}}</td>
       <td>
-        {{if not .Self}}
-        <form method="post" action="/users/{{.ID}}/delete" class="inline" data-confirm="Delete user {{.Username}}?">
+        {{if and (not .Self) $.Layout.CanUsers}}
+        <form method="post" action="/users/{{.ID}}/delete" class="inline" data-confirm="{{call $.Layout.Tr2 "js_confirm_delete_user" .Username}}">
           <input type="hidden" name="csrf" value="{{$.CSRF}}">
-          <button class="danger" type="submit">Delete</button>
+          <button class="danger" type="submit">{{call $.Layout.Tr "delete"}}</button>
         </form>
         {{end}}
       </td>
@@ -23,20 +25,20 @@
   </tbody>
 </table>
 
-<h2>Create user</h2>
+<h2>{{call $.Layout.Tr "create_user"}}</h2>
 <form method="post" action="/users/new" class="stack">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
-  <label for="username">Username</label>
+  <label for="username">{{call $.Layout.Tr "label_username"}} <em>*</em></label>
   <input type="text" id="username" name="username" required maxlength="64" autocomplete="off">
-  <label for="password">password (at least 8 characters)</label>
+  <label for="password">{{call $.Layout.Tr "label_pw_hint"}} <em>*</em></label>
   <input type="password" id="password" name="password" required minlength="8" autocomplete="new-password">
-  <label for="role">Role</label>
+  <label for="role">{{call $.Layout.Tr "th_role"}} <em>*</em></label>
   <select id="role" name="role">
-    <option value="operator">operator — manage tunnels, view everything else</option>
-    <option value="viewer">viewer — read-only</option>
-    <option value="admin">admin — everything including user management</option>
+    <option value="operator">{{call $.Layout.Tr "role_operator"}}</option>
+    <option value="viewer">{{call $.Layout.Tr "role_viewer"}}</option>
+    <option value="admin">{{call $.Layout.Tr "role_admin"}}</option>
   </select>
-  <button type="submit">Create user</button>
+  <button type="submit">{{call $.Layout.Tr "create_user"}}</button>
 </form>
 {{template "foot" .}}
 {{end}}

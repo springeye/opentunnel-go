@@ -1,9 +1,9 @@
 {{define "setup_confirm.html"}}
 {{template "head" .}}
-<h1>Setup · 3 of 3 · Review</h1>
-<p>The server writes this to its config file and restarts itself. The
-first certificate is issued right after.</p>
-<table>
+{{template "wizard_steps" .}}
+<h1>{{call $.Layout.Tr "setup_confirm_h"}}</h1>
+<p>{{call $.Layout.Tr "setup_confirm_intro"}}</p>
+<table class="kv">
   <tbody>
   {{range .Rows}}
     <tr><th>{{.Label}}</th><td>{{.Value}}</td></tr>
@@ -12,8 +12,8 @@ first certificate is issued right after.</p>
 </table>
 <form method="post" action="/setup/apply">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
-  <button type="submit">Apply and restart</button>
-  <a class="secondary" href="/setup/domain">Start over</a>
+  <button type="submit">{{call $.Layout.Tr "apply_restart"}}</button>
+  <a class="button secondary" href="/setup/domain">{{call $.Layout.Tr "start_over"}}</a>
 </form>
 {{template "foot" .}}
 {{end}}

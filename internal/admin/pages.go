@@ -93,7 +93,7 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 	m := metrics.Snapshot()
 
 	s.render(w, http.StatusOK, "dashboard.html", map[string]any{
-		"Layout":      s.baseFor(r, "Dashboard", "/"),
+		"Layout":      s.baseFor(r, s.tr(r, "title_dashboard"), "/"),
 		"Rows":        rows,
 		"Online":      online,
 		"Active":      m.ConnsOpened - m.ConnsClosed,
@@ -247,7 +247,7 @@ func (s *Server) handleTunnelDetail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.render(w, http.StatusOK, "tunnel.html", map[string]any{
-		"Layout": s.baseFor(r, "Tunnel "+view.ID, "/tunnel/"+view.ID),
+		"Layout": s.baseFor(r, s.tr(r, "tunnel_title", view.ID), "/tunnel/"+view.ID),
 		"T":      view,
 		"CSRF":   s.session(r).csrf,
 	})
@@ -257,7 +257,7 @@ func (s *Server) handleTunnelDetail(w http.ResponseWriter, r *http.Request) {
 // always generates the hostname; there is nothing else to submit.
 func (s *Server) handleTunnelNew(w http.ResponseWriter, r *http.Request) {
 	s.render(w, http.StatusOK, "tunnel_new.html", map[string]any{
-		"Layout": s.baseFor(r, "New tunnel", "/tunnels/new"),
+		"Layout": s.baseFor(r, s.tr(r, "new_tunnel_title"), "/tunnels/new"),
 		"CSRF":   s.session(r).csrf,
 		"Domain": s.domain,
 	})
@@ -268,13 +268,13 @@ func (s *Server) handleTunnelNew(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleTunnelCreate(w http.ResponseWriter, r *http.Request) {
 	created, err := s.tunnels.Create(r.Context())
 	if err != nil {
-		message := "creating the tunnel failed; try again"
+		message := s.tr(r, "err_create_failed")
 		var unavailable *service.HostnameUnavailableError
 		if errors.As(err, &unavailable) {
-			message = "the generated hostname was taken; try again"
+			message = s.tr(r, "err_hostname_taken")
 		}
 		s.render(w, http.StatusInternalServerError, "tunnel_new.html", map[string]any{
-			"Layout": s.baseFor(r, "New tunnel", "/tunnels/new"),
+			"Layout": s.baseFor(r, s.tr(r, "new_tunnel_title"), "/tunnels/new"),
 			"CSRF":   s.session(r).csrf,
 			"Domain": s.domain,
 			"Error":  message,
@@ -283,7 +283,7 @@ func (s *Server) handleTunnelCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	s.audit(r.Context(), slog.LevelInfo, "tunnel create", s.actorName(r), created.Info.ID, "ok")
 	s.render(w, http.StatusOK, "tunnel_token.html", map[string]any{
-		"Layout": s.baseFor(r, "Token for "+created.Info.ID, "/tunnel/"+created.Info.ID),
+		"Layout": s.baseFor(r, s.tr(r, "token_title"), "/tunnel/"+created.Info.ID),
 		"ID":     created.Info.ID,
 		"Token":  created.Token,
 		"Host":   created.Info.Hostname,
@@ -299,7 +299,7 @@ func (s *Server) handleTunnelDeleteConfirm(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	s.render(w, http.StatusOK, "tunnel_delete.html", map[string]any{
-		"Layout": s.baseFor(r, "Delete "+view.ID, "/tunnel/"+view.ID),
+		"Layout": s.baseFor(r, s.tr(r, "delete_confirm_title", view.ID), "/tunnel/"+view.ID),
 		"T":      view,
 		"CSRF":   s.session(r).csrf,
 	})
@@ -338,6 +338,23 @@ func (s *Server) handleTunnelRenew(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/tunnel/"+id, http.StatusSeeOther)
 }
 
+// handleJobsRows is GET /jobs/rows: just the jobs table's tbody (the
+// page's auto-refresh poller swaps it in; server-rendered so the
+// polling keeps the viewer's language).
+func (s *Server) handleJobsRows(w http.ResponseWriter, r *http.Request) {
+	rows, counts, err := s.jobsView(r)
+	if err != nil {
+		http.Error(w, "listing jobs failed", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	s.render(w, http.StatusOK, "jobs_rows.html", map[string]any{
+		"Layout": s.baseFor(r, s.tr(r, "title_jobs"), "/jobs"),
+		"Rows":   rows,
+		"Active": counts.pending > 0,
+	})
+}
+
 // jobsRow is one row of the jobs page.
 type jobsRow struct {
 	CertificateID string
@@ -351,13 +368,16 @@ type jobsRow struct {
 	CreatedAt     string
 }
 
-// handleJobs is GET /jobs: the durable issuance jobs and the pending
-// count against ISSUANCE_BACKLOG_LIMIT.
-func (s *Server) handleJobs(w http.ResponseWriter, r *http.Request) {
+// jobsCounts is the jobs page's summary numbers.
+type jobsCounts struct {
+	pending, done, failed, abandoned, limit int64
+}
+
+// jobsView loads the jobs table's rows and the status counts.
+func (s *Server) jobsView(r *http.Request) ([]jobsRow, jobsCounts, error) {
 	rowsData, err := s.store.AllJobs(r.Context(), 200)
 	if err != nil {
-		http.Error(w, "listing jobs failed", http.StatusInternalServerError)
-		return
+		return nil, jobsCounts{}, err
 	}
 	var rows []jobsRow
 	for _, j := range rowsData {
@@ -382,15 +402,27 @@ func (s *Server) handleJobs(w http.ResponseWriter, r *http.Request) {
 	if s.limits != nil {
 		limit = s.limits.BacklogLimit()
 	}
+	return rows, jobsCounts{pending, done, failed, abandoned, limit}, nil
+}
+
+// handleJobs is GET /jobs: the durable issuance jobs and the pending
+// count against ISSUANCE_BACKLOG_LIMIT.
+func (s *Server) handleJobs(w http.ResponseWriter, r *http.Request) {
+	rows, counts, err := s.jobsView(r)
+	if err != nil {
+		http.Error(w, "listing jobs failed", http.StatusInternalServerError)
+		return
+	}
 	s.render(w, http.StatusOK, "jobs.html", map[string]any{
-		"Layout":     s.baseFor(r, "Jobs", "/jobs"),
+		"Layout":     s.baseFor(r, s.tr(r, "title_jobs"), "/jobs"),
 		"Rows":       rows,
-		"Pending":    pending,
-		"Done":       done,
-		"Failed":     failed,
-		"Abandoned":  abandoned,
-		"Limit":      limit,
-		"LimitOff":   limit == 0,
-		"Backlogged": pending > limit && limit > 0,
+		"Active":     counts.pending > 0,
+		"Pending":    counts.pending,
+		"Done":       counts.done,
+		"Failed":     counts.failed,
+		"Abandoned":  counts.abandoned,
+		"Limit":      counts.limit,
+		"LimitOff":   counts.limit == 0,
+		"Backlogged": counts.pending > counts.limit && counts.limit > 0,
 	})
 }

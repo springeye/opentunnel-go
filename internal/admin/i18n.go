@@ -1,0 +1,678 @@
+// Console i18n (M10): two complete message catalogs (English and
+// Simplified Chinese) behind one lookup. The browser's language is a
+// cookie (admin_lang, set through /lang/{code}); the default is
+// zh-CN, and unknown keys or languages fall back to English.
+package admin
+
+import (
+	"fmt"
+	"net/http"
+	"strings"
+)
+
+// Languages the console speaks.
+const (
+	LangZh    = "zh-CN"
+	LangEn    = "en"
+	langCookie = "admin_lang"
+	defaultLang = LangZh
+)
+
+// catalog is one language's message table: key → text. Messages with
+// a %s (or %d) are formatted with the lookup's arguments.
+type catalog map[string]string
+
+// enCatalog is the English source catalog.
+var enCatalog = catalog{
+	// Common / layout.
+	"brand_sub":        "admin",
+	"nav_tunnels":      "Tunnels",
+	"nav_jobs":         "Jobs",
+	"nav_logs":         "Logs",
+	"nav_live":         "Live",
+	"nav_export":       "Export",
+	"nav_users":        "Users",
+	"nav_new_tunnel":   "+ New tunnel",
+	"sign_out":         "Sign out",
+	"lang_switch":      "中文",
+	"btn_working":      "Working…",
+	"details":          "details",
+	"delete":           "Delete",
+	"yes":              "yes",
+	"badge_online":     "online",
+	"badge_offline":    "offline",
+	"badge_deleted":    "deleted",
+	"badge_you":        "you",
+	"badge_attached":   "attached",
+	"badge_registering": "registering",
+	"back_dashboard":   "Back to the dashboard",
+
+	// Certificate states.
+	"cert_state_-":      "-",
+	"cert_state_ready":     "ready",
+	"cert_state_issuing":   "issuing",
+	"cert_state_challenge": "challenge",
+	"cert_state_renewing":  "renewing",
+	"cert_state_failed":    "failed",
+
+	// Job statuses.
+	"job_status_pending":   "pending",
+	"job_status_running":   "running",
+	"job_status_done":      "done",
+	"job_status_failed":    "failed",
+	"job_status_abandoned": "abandoned",
+
+	// Dashboard.
+	"title_dashboard": "Dashboard",
+	"card_online":     "tunnels online",
+	"card_active":     "active connections",
+	"card_pending":    "pending jobs",
+	"card_rate":       "rate-limited events",
+	"th_hostname":     "Hostname",
+	"th_state":        "State",
+	"th_certificate":  "Certificate",
+	"th_expiry":       "Expiry",
+	"th_bridges":      "Bridges",
+	"th_claimed":      "Claimed routes",
+	"th_created":      "Created",
+	"th_last_seen":    "Last connected",
+	"th_actions":      "Actions",
+	"empty_tunnels":   "No tunnels yet.",
+
+	// Tunnel detail.
+	"tunnel_title":     "Tunnel %s",
+	"sec_record":       "Record",
+	"sec_certificate":  "Certificate",
+	"sec_operations":   "Operations",
+	"sec_sessions":     "Bridge sessions",
+	"sec_connections":  "Connections",
+	"sec_identifiers":  "CSR identifiers",
+	"kv_hostname":      "Hostname",
+	"kv_created":       "Created",
+	"kv_deleted":       "Deleted",
+	"kv_cert_id":       "ID",
+	"kv_expires":       "Expires",
+	"kv_chain":         "Chain",
+	"kv_failure":       "Failure",
+	"no_cert":          "No certificate bound.",
+	"renew_now":        "Renew now",
+	"delete_btn":       "Delete…",
+	"no_sessions":      "No live bridge sessions (%d claimed route(s)).",
+	"th_session":       "Session",
+	"th_routes":        "Routes",
+	"th_conns":         "Conns",
+	"th_conn":          "Conn",
+	"th_visitor":       "Visitor",
+	"th_in":            "Bytes in",
+	"th_out":           "Bytes out",
+	"no_conns":         "No carried connections.",
+	"raw_json":         "Raw record JSON",
+
+	// New tunnel / token / delete.
+	"new_tunnel_title": "New tunnel",
+	"new_tunnel_intro": "The server generates a random hostname under *.%s and shows the bearer token once. Custom names are not supported.",
+	"label_name_hint":  "Hostname prefix (advisory only — the server picks a random ID)",
+	"create_tunnel":    "Create tunnel",
+	"err_create_failed": "creating the tunnel failed; try again",
+	"err_hostname_taken": "the generated hostname was taken; try again",
+	"token_title":      "Tunnel created",
+	"token_once":       "The bearer token is shown only this once — store it now, it cannot be recovered later (only its hash is kept).",
+	"hostname_label":   "Hostname:",
+	"token_warning":    "Anyone with this token can attach a bridge and serve traffic on this tunnel.",
+	"open_tunnel":      "Open the tunnel's page",
+	"delete_confirm_title": "Delete tunnel %s?",
+	"delete_warning":   "This soft-deletes %s, closes its live bridges immediately (close 1000 \"deleted\") and releases their routes. Stored records stay for the export.",
+	"delete_permanent": "Delete permanently",
+	"cancel":           "Cancel",
+
+	// Jobs.
+	"title_jobs":      "Jobs",
+	"job_pending":     "pending",
+	"job_done":        "done",
+	"job_failed":      "failed",
+	"job_abandoned":   "abandoned",
+	"backlog_limit":   "backlog limit",
+	"pending_vs_limit": "pending vs ISSUANCE_BACKLOG_LIMIT",
+	"backlogged":      "— BACKLOGGED",
+	"off":             "off",
+	"th_cert":         "Certificate",
+	"th_tunnel":       "Tunnel",
+	"th_kind":         "Kind",
+	"th_status":       "Status",
+	"th_attempts":     "Attempts",
+	"th_next_run":     "Next run",
+	"th_lease":        "Lease",
+	"th_last_error":   "Last error",
+	"em_server":       "server",
+	"empty_jobs":      "No jobs recorded.",
+
+	// Logs.
+	"title_logs":  "Logs",
+	"logs_sub":    "(in-memory ring, newest last)",
+	"level_label": "Level:",
+	"all":         "all",
+	"follow":      "follow",
+	"th_time":     "Time",
+	"th_level":    "Level",
+	"th_message":  "Message",
+	"empty_logs":  "Nothing recorded yet.",
+
+	// Live monitor.
+	"title_live":   "Live monitor",
+	"live_sub":     "(1s polling of /live/stats)",
+	"card_bridges": "bridges",
+	"legend_conns": "active connections",
+	"legend_rate":  "bytes/s (in + out)",
+	"kv_bytes_in":  "Bytes in",
+	"kv_bytes_out": "Bytes out",
+	"kv_opened":    "Conns opened",
+	"kv_closed":    "Conns closed",
+	"kv_reset_io":  "Resets: client_io",
+	"kv_reset_stall": "visitor_stall",
+	"kv_idle":      "idle",
+	"kv_backlog":   "backlog",
+	"kv_rate":      "Rate-limited events",
+	"kv_jobs":      "Jobs done/failed",
+
+	// Users.
+	"title_users":    "Users",
+	"th_username":    "Username",
+	"th_role":        "Role",
+	"create_user":    "Create user",
+	"label_pw_hint":  "Password (at least 8 characters)",
+	"role_operator":  "operator — manage tunnels, view everything else",
+	"role_viewer":    "viewer — read-only",
+	"role_admin":     "admin — everything including user management",
+	"users_saved":    "User created.",
+	"err_pw_short":   "the password must be at least 8 characters",
+	"err_pick_role":  "pick a role",
+	"err_username_invalid": "the username must be 1-64 characters without spaces",
+	"err_delete_self": "you cannot delete your own account",
+
+	// Login.
+	"title_login": "Sign in",
+	"err_login":   "Wrong username or password.",
+	"label_username": "Username",
+	"label_password": "Password",
+	"sign_in":     "Sign in",
+
+	// Setup: account.
+	"setup_title":    "Set up opentunnel-go",
+	"welcome":        "Welcome to opentunnel-go",
+	"welcome_intro":  "This server has no accounts yet. Create the first one — it becomes the administrator, and you can add operator and viewer accounts later.",
+	"label_admin_username": "Admin username",
+	"label_confirm":  "Repeat the password",
+	"create_admin":   "Create the admin account",
+	"err_pw_mismatch": "the passwords do not match",
+
+	// Wizard steps.
+	"step_domain": "Domain",
+	"step_dns":    "DNS credentials",
+	"step_email":  "Email",
+	"step_review": "Review",
+	"step_done":   "done",
+
+	// Setup: domain.
+	"setup_domain_h":    "Server domain",
+	"setup_domain_intro": "The public domain clients connect to on :8443.",
+	"next_dns":          "Next: DNS credentials",
+	"skip_local":        "Skip — keep the local test CA (development only)",
+	"err_domain":        "enter the server's public domain",
+
+	// Setup: DNS.
+	"setup_dns_h":   "Certificate issuance",
+	"setup_dns_intro": "A real certificate is issued for your domain (%s) through an ACME DNS-01 challenge. Pick your DNS provider and give it the credentials the challenge needs.",
+	"label_provider": "DNS provider",
+	"provider_credentials": "%s credentials",
+	"next_review":   "Next: review",
+	"optional":      "(optional)",
+	"err_pick_provider": "pick a DNS provider",
+	"err_fill":      "fill in %s",
+
+	// Credential labels.
+	"cred_cf_zone":   "Zone ID",
+	"cred_cf_token":  "API token (Zone:DNS:Edit)",
+	"cred_dnspod_id": "Token ID",
+	"cred_dnspod_key": "Token key",
+	"cred_aliyun_id": "AccessKey ID",
+	"cred_aliyun_secret": "AccessKey secret",
+	"cred_aws_id":    "AccessKey ID",
+	"cred_aws_secret": "Secret access key",
+	"cred_aws_token": "Session token",
+	"cred_aws_zone":  "Hosted zone ID",
+	"cred_huawei_ak": "Access key (AK)",
+	"cred_huawei_sk": "Secret key (SK)",
+	"cred_huawei_zone": "Zone ID",
+	"cred_hook":      "Hook executable (runs as <hook> create|delete <name> <value>)",
+
+	// Setup: email.
+	"setup_email_h":    "ACME contact email",
+	"setup_email_intro": "Certificate expiry notices are sent to this address.",
+	"next_confirm":     "Next: review",
+	"err_email":        "enter the ACME contact email",
+
+	// Setup: confirm.
+	"setup_confirm_h":  "Review & apply",
+	"setup_confirm_intro": "The server writes this to its config file and restarts itself. The first certificate is issued right after.",
+	"apply_restart":    "Apply and restart",
+	"start_over":       "Start over",
+	"sum_domain":       "Domain",
+	"sum_issuer":       "Issuer",
+	"issuer_acme":      "ACME (Let's Encrypt by default)",
+	"sum_dns":          "DNS provider",
+	"sum_email":        "ACME email",
+	"set":              "set",
+	"unset":            "(empty)",
+
+	// Progress / status after apply.
+	"applying_title": "Applying configuration…",
+	"applying_body":  "The configuration was written to %s. The server is restarting itself now; this page follows the progress automatically.",
+	"manual_restart": "Restart the server process to apply it.",
+	"phase_saved":    "Configuration saved",
+	"phase_restarting": "Server restarting",
+	"phase_issuing":  "Issuing certificate",
+	"phase_ready":    "Certificate issued",
+	"phase_failed":   "Issuance failed",
+	"expiry_on":      "Expires %s",
+	"pending_jobs_n": "%d job(s) pending",
+	"status_sign_in": "Sign in",
+	"setup_status_h": "Setup status",
+	"status_ready_msg": "The certificate for your domain is issued and ready.",
+	"status_renew_auto": "It is renewed automatically before expiry.",
+	"status_issuing_msg": "The certificate for your domain is being issued. This usually takes a few seconds; the page refreshes itself.",
+	"auto_reload":    "This page updates automatically.",
+
+	// Forbidden.
+	"forbidden_h":   "403 — not allowed",
+	"forbidden_body": "Your account's role (%s) does not permit this operation. Ask an administrator if you need more access.",
+	"role_unknown":  "unknown",
+}
+
+// zhCatalog is the Simplified Chinese catalog. Keys must match
+// enCatalog exactly (i18n_test.go enforces it).
+var zhCatalog = catalog{
+	"brand_sub":        "管理控制台",
+	"nav_tunnels":      "隧道",
+	"nav_jobs":         "证书任务",
+	"nav_logs":         "日志",
+	"nav_live":         "实时监控",
+	"nav_export":       "导出",
+	"nav_users":        "用户",
+	"nav_new_tunnel":   "新建隧道",
+	"sign_out":         "退出登录",
+	"lang_switch":      "English",
+	"btn_working":      "处理中…",
+	"details":          "详情",
+	"delete":           "删除",
+	"yes":              "是",
+	"badge_online":     "在线",
+	"badge_offline":    "离线",
+	"badge_deleted":    "已删除",
+	"badge_you":        "当前用户",
+	"badge_attached":   "已连接",
+	"badge_registering": "注册中",
+	"back_dashboard":   "返回仪表盘",
+
+	"cert_state_-":      "-",
+	"cert_state_ready":     "已就绪",
+	"cert_state_issuing":   "签发中",
+	"cert_state_challenge": "域名验证",
+	"cert_state_renewing":  "续期中",
+	"cert_state_failed":    "失败",
+
+	"job_status_pending":   "等待中",
+	"job_status_running":   "运行中",
+	"job_status_done":      "已完成",
+	"job_status_failed":    "失败",
+	"job_status_abandoned": "已放弃",
+
+	"title_dashboard": "仪表盘",
+	"card_online":     "在线隧道",
+	"card_active":     "活跃连接",
+	"card_pending":    "待处理任务",
+	"card_rate":       "限流事件",
+	"th_hostname":     "主机名",
+	"th_state":        "状态",
+	"th_certificate":  "证书",
+	"th_expiry":       "到期时间",
+	"th_bridges":      "桥接",
+	"th_claimed":      "已认领路由",
+	"th_created":      "创建时间",
+	"th_last_seen":    "最近连接",
+	"th_actions":      "操作",
+	"empty_tunnels":   "暂无隧道。",
+
+	"tunnel_title":     "隧道 %s",
+	"sec_record":       "记录",
+	"sec_certificate":  "证书",
+	"sec_operations":   "操作",
+	"sec_sessions":     "桥接会话",
+	"sec_connections":  "连接",
+	"sec_identifiers":  "CSR 标识",
+	"kv_hostname":      "主机名",
+	"kv_created":       "创建时间",
+	"kv_deleted":       "删除时间",
+	"kv_cert_id":       "ID",
+	"kv_expires":       "到期时间",
+	"kv_chain":         "证书链",
+	"kv_failure":       "失败原因",
+	"no_cert":          "未绑定证书。",
+	"renew_now":        "立即续期",
+	"delete_btn":       "删除…",
+	"no_sessions":      "暂无在线桥接会话（已认领 %d 条路由）。",
+	"th_session":       "会话",
+	"th_routes":        "路由",
+	"th_conns":         "连接数",
+	"th_conn":          "连接",
+	"th_visitor":       "访问者",
+	"th_in":            "入流量",
+	"th_out":           "出流量",
+	"no_conns":         "暂无转发的连接。",
+	"raw_json":         "原始记录 JSON",
+
+	"new_tunnel_title": "新建隧道",
+	"new_tunnel_intro": "服务器将在 *.%s 下生成随机主机名，并仅显示一次 Bearer Token。不支持自定义名称。",
+	"label_name_hint":  "主机名前缀（仅供参考——服务器会随机分配 ID）",
+	"create_tunnel":    "创建隧道",
+	"err_create_failed": "创建隧道失败，请重试",
+	"err_hostname_taken": "生成的主机名已被占用，请重试",
+	"token_title":      "隧道已创建",
+	"token_once":       "Bearer Token 仅显示这一次——请立即保存，之后无法找回（服务器只保留其哈希）。",
+	"hostname_label":   "主机名：",
+	"token_warning":    "任何持有此 Token 的人都可以连接桥接并通过该隧道转发流量。",
+	"open_tunnel":      "打开隧道页面",
+	"delete_confirm_title": "删除隧道 %s？",
+	"delete_warning":   "将软删除 %s，立即断开其在线桥接（close 1000 \"deleted\"）并释放路由。已存储的记录仍保留用于导出。",
+	"delete_permanent": "永久删除",
+	"cancel":           "取消",
+
+	"title_jobs":      "证书任务",
+	"job_pending":     "等待中",
+	"job_done":        "已完成",
+	"job_failed":      "失败",
+	"job_abandoned":   "已放弃",
+	"backlog_limit":   "积压上限",
+	"pending_vs_limit": "待处理数 / ISSUANCE_BACKLOG_LIMIT",
+	"backlogged":      "——已积压",
+	"off":             "关闭",
+	"th_cert":         "证书",
+	"th_tunnel":       "隧道",
+	"th_kind":         "类型",
+	"th_status":       "状态",
+	"th_attempts":     "尝试次数",
+	"th_next_run":     "下次执行",
+	"th_lease":        "租约",
+	"th_last_error":   "最近错误",
+	"em_server":       "服务器",
+	"empty_jobs":      "暂无任务记录。",
+
+	"title_logs":  "日志",
+	"logs_sub":    "（内存环形缓冲，最新在后）",
+	"level_label": "级别：",
+	"all":         "全部",
+	"follow":      "跟随",
+	"th_time":     "时间",
+	"th_level":    "级别",
+	"th_message":  "消息",
+	"empty_logs":  "暂无日志。",
+
+	"title_live":   "实时监控",
+	"live_sub":     "（每秒轮询 /live/stats）",
+	"card_bridges": "桥接数",
+	"legend_conns": "活跃连接",
+	"legend_rate":  "字节/秒（入 + 出）",
+	"kv_bytes_in":  "入流量",
+	"kv_bytes_out": "出流量",
+	"kv_opened":    "累计建立连接",
+	"kv_closed":    "累计关闭连接",
+	"kv_reset_io":  "重置: client_io",
+	"kv_reset_stall": "visitor_stall",
+	"kv_idle":      "空闲",
+	"kv_backlog":   "积压",
+	"kv_rate":      "限流事件",
+	"kv_jobs":      "任务 成功/失败",
+
+	"title_users":    "用户",
+	"th_username":    "用户名",
+	"th_role":        "角色",
+	"create_user":    "创建用户",
+	"label_pw_hint":  "密码（至少 8 位）",
+	"role_operator":  "operator——管理隧道，可查看其他一切",
+	"role_viewer":    "viewer——只读",
+	"role_admin":     "admin——全部权限，含用户管理",
+	"users_saved":    "用户已创建。",
+	"err_pw_short":   "密码至少需要 8 个字符",
+	"err_pick_role":  "请选择角色",
+	"err_username_invalid": "用户名需为 1-64 个字符且不含空格",
+	"err_delete_self": "不能删除自己的账户",
+
+	"title_login": "登录",
+	"err_login":   "用户名或密码错误。",
+	"label_username": "用户名",
+	"label_password": "密码",
+	"sign_in":     "登录",
+
+	"setup_title":    "初始化 opentunnel-go",
+	"welcome":        "欢迎使用 opentunnel-go",
+	"welcome_intro":  "本服务器还没有任何账户。请创建第一个账户——它将成为管理员，之后可以再添加 operator 和 viewer 账户。",
+	"label_admin_username": "管理员用户名",
+	"label_confirm":  "再次输入密码",
+	"create_admin":   "创建管理员账户",
+	"err_pw_mismatch": "两次输入的密码不一致",
+
+	"step_domain": "域名",
+	"step_dns":    "DNS 凭证",
+	"step_email":  "邮箱",
+	"step_review": "确认",
+	"step_done":   "已完成",
+
+	"setup_domain_h":    "服务器域名",
+	"setup_domain_intro": "客户端通过 :8443 连接的公开域名。",
+	"next_dns":          "下一步：DNS 凭证",
+	"skip_local":        "跳过——保留本地测试 CA（仅开发用）",
+	"err_domain":        "请输入服务器的公开域名",
+
+	"setup_dns_h":   "证书签发",
+	"setup_dns_intro": "将通过 ACME DNS-01 验证为你的域名（%s）签发真实证书。请选择 DNS 服务商并提供验证所需的凭证。",
+	"label_provider": "DNS 服务商",
+	"provider_credentials": "%s 凭证",
+	"next_review":   "下一步：确认",
+	"optional":      "（可选）",
+	"err_pick_provider": "请选择 DNS 服务商",
+	"err_fill":      "请填写%s",
+
+	"cred_cf_zone":   "Zone ID",
+	"cred_cf_token":  "API Token（Zone:DNS:Edit 权限）",
+	"cred_dnspod_id": "Token ID",
+	"cred_dnspod_key": "Token Key",
+	"cred_aliyun_id": "AccessKey ID",
+	"cred_aliyun_secret": "AccessKey Secret",
+	"cred_aws_id":    "AccessKey ID",
+	"cred_aws_secret": "Secret Access Key",
+	"cred_aws_token": "会话令牌",
+	"cred_aws_zone":  "托管区域 ID",
+	"cred_huawei_ak": "Access Key (AK)",
+	"cred_huawei_sk": "Secret Key (SK)",
+	"cred_huawei_zone": "Zone ID",
+	"cred_hook":      "Hook 可执行文件（以 <hook> create|delete <名称> <值> 调用）",
+
+	"setup_email_h":    "ACME 联系邮箱",
+	"setup_email_intro": "证书到期提醒将发送到该邮箱。",
+	"next_confirm":     "下一步：确认",
+	"err_email":        "请输入 ACME 联系邮箱",
+
+	"setup_confirm_h":  "确认并应用",
+	"setup_confirm_intro": "服务器将把以上配置写入配置文件并自动重启，随后立即签发第一张证书。",
+	"apply_restart":    "应用并重启",
+	"start_over":       "重新开始",
+	"sum_domain":       "域名",
+	"sum_issuer":       "签发方",
+	"issuer_acme":      "ACME（默认 Let's Encrypt）",
+	"sum_dns":          "DNS 服务商",
+	"sum_email":        "ACME 邮箱",
+	"set":              "已设置",
+	"unset":            "（空）",
+
+	"applying_title": "正在应用配置…",
+	"applying_body":  "配置已写入 %s，服务器正在重启；本页面会自动跟踪进度。",
+	"manual_restart": "请手动重启服务器进程以使配置生效。",
+	"phase_saved":    "配置已保存",
+	"phase_restarting": "服务重启中",
+	"phase_issuing":  "正在申请证书",
+	"phase_ready":    "证书已签发",
+	"phase_failed":   "签发失败",
+	"expiry_on":      "到期时间：%s",
+	"pending_jobs_n": "%d 个任务待处理",
+	"status_sign_in": "登录",
+	"setup_status_h": "初始化状态",
+	"status_ready_msg": "域名证书已签发并就绪。",
+	"status_renew_auto": "证书将在到期前自动续期。",
+	"status_issuing_msg": "正在为你的域名签发证书，通常只需几秒；页面会自动刷新。",
+	"auto_reload":    "本页面自动更新。",
+
+	"forbidden_h":   "403——没有权限",
+	"forbidden_body": "当前账户角色（%s）无权执行此操作。如需更高权限请联系管理员。",
+	"role_unknown":  "未知",
+}
+
+// jsKeys are the catalog keys the page scripts need on every page
+// (toasts, loading text, confirmations, progress phases). They are
+// handed to the scripts as window.ADMIN_I18N.
+var jsKeys = []string{
+	"btn_working", "details", "cancel", "status_sign_in",
+	"js_copy", "js_copied", "js_confirm_delete_user", "js_saved", "js_failed",
+	"js_renew_ok", "js_renew_err", "js_reconnecting",
+	"phase_saved", "phase_restarting", "phase_issuing", "phase_ready",
+	"phase_failed", "th_last_error", "expiry_on", "retry",
+}
+
+// extraJsEn / extraJsZh are the JS-only strings (not needed
+// server-side). They are merged into the catalogs at init so the
+// parity test and the lookups see one key set.
+var (
+	extraJsEn = catalog{
+		"js_copy":                "Copy",
+		"js_copied":              "Copied!",
+		"js_confirm_delete_user": "Delete user %s?",
+		"js_saved":               "Saved.",
+		"js_failed":              "Operation failed.",
+		"js_renew_ok":            "Renewal started.",
+		"js_renew_err":           "Renewal failed.",
+		"js_reconnecting":        "Connection lost — retrying…",
+		"retry":                  "Retry",
+	}
+	extraJsZh = catalog{
+		"js_copy":                "复制",
+		"js_copied":              "已复制！",
+		"js_confirm_delete_user": "确认删除用户 %s？",
+		"js_saved":               "操作成功。",
+		"js_failed":              "操作失败。",
+		"js_renew_ok":            "续期已开始。",
+		"js_renew_err":           "续期失败。",
+		"js_reconnecting":        "连接中断——正在重试…",
+		"retry":                  "重试",
+	}
+)
+
+func init() {
+	for k, v := range extraJsEn {
+		enCatalog[k] = v
+	}
+	for k, v := range extraJsZh {
+		zhCatalog[k] = v
+	}
+}
+
+// missing marks a lookup the catalogs do not cover (tests assert no
+// page renders one).
+const missing = "⚠"
+
+// catalogFor returns the catalog for a language code, English for an
+// unknown one.
+func catalogFor(lang string) catalog {
+	if lang == LangZh {
+		return zhCatalog
+	}
+	return enCatalog
+}
+
+// translate looks a key up in the language's catalog (English
+// fallback), formatting it with args when given. Unknown keys are
+// visible as the ⚠-prefixed key so gaps cannot pass unnoticed.
+func translate(lang, key string, args ...any) string {
+	c := catalogFor(lang)
+	text, ok := c[key]
+	if !ok {
+		text, ok = enCatalog[key]
+		if !ok {
+			return missing + key
+		}
+	}
+	if len(args) == 0 {
+		return text
+	}
+	return fmt.Sprintf(text, args...)
+}
+
+// langFromRequest reads the viewer's language preference (cookie;
+// default zh-CN).
+func langFromRequest(r *http.Request) string {
+	if r == nil {
+		return defaultLang
+	}
+	if c, err := r.Cookie(langCookie); err == nil {
+		if c.Value == LangZh || c.Value == LangEn {
+			return c.Value
+		}
+	}
+	return defaultLang
+}
+
+// tr translates for the request's language.
+func (s *Server) tr(r *http.Request, key string, args ...any) string {
+	return translate(langFromRequest(r), key, args...)
+}
+
+// trSafe translates a key that comes from outside the server (query
+// parameters): an unknown key yields "" instead of a marked string.
+func (s *Server) trSafe(r *http.Request, key string, args ...any) string {
+	if _, ok := enCatalog[key]; !ok {
+		return ""
+	}
+	return s.tr(r, key, args...)
+}
+
+// jsI18N builds the script-side string table for a language.
+func jsI18N(lang string) map[string]string {
+	c := catalogFor(lang)
+	out := make(map[string]string, len(jsKeys))
+	for _, k := range jsKeys {
+		v, ok := c[k]
+		if !ok {
+			v = enCatalog[k]
+		}
+		out[k] = v
+	}
+	return out
+}
+
+// handleLang is GET /lang/{code}: store the language preference and
+// go back where the visitor came from (?back=/path, "/" default).
+func (s *Server) handleLang(w http.ResponseWriter, r *http.Request) {
+	code := r.PathValue("code")
+	if code != LangZh && code != LangEn {
+		code = defaultLang
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name:    langCookie,
+		Value:   code,
+		Path:    "/",
+		MaxAge:  3600 * 24 * 365,
+		SameSite: http.SameSiteLaxMode,
+	})
+	back := r.URL.Query().Get("back")
+	if !strings.HasPrefix(back, "/") || strings.HasPrefix(back, "//") {
+		back = "/"
+	}
+	http.Redirect(w, r, back, http.StatusSeeOther)
+}

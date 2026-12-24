@@ -1,8 +1,78 @@
-// opentunnel-go admin console page scripts (M7): copy buttons, the
-// log viewer's incremental tail, and the live monitor's rolling chart.
-// No libraries, no build step.
+// opentunnel-go admin console page scripts (M7, M10):
+// copy buttons, form loading feedback, confirmations, toasts, the
+// certificate flow's progress poller, the jobs auto-refresh, the log
+// viewer's incremental tail, and the live monitor's rolling chart.
+// No libraries, no build step; strings come from window.ADMIN_I18N.
 (function () {
   "use strict";
+
+  var T = window.ADMIN_I18N || {};
+
+  function tr(key) { return T[key] || key; }
+
+  // --- toasts: every write answers with a green toast or a red one
+  function toast(message, kind) {
+    var box = document.getElementById("toasts");
+    if (!box) return;
+    var el = document.createElement("div");
+    el.className = "toast " + (kind || "ok");
+    el.setAttribute("role", "status");
+    el.textContent = message;
+    box.appendChild(el);
+    setTimeout(function () { el.classList.add("gone"); }, 3600);
+    setTimeout(function () { el.remove(); }, 4000);
+  }
+  window.adminToast = toast;
+
+  // --- buttons: loading state (disabled + spinner text) on submit
+  function setLoading(form) {
+    var btn = form.querySelector("button[type=submit]");
+    if (!btn || btn.disabled) return false;
+    btn.disabled = true;
+    btn.dataset.original = btn.textContent;
+    btn.textContent = tr("btn_working");
+    btn.classList.add("loading");
+    return true;
+  }
+
+  document.querySelectorAll("form").forEach(function (form) {
+    form.addEventListener("submit", function (ev) {
+      // Confirmations first (destructive forms carry data-confirm).
+      var ask = form.getAttribute("data-confirm");
+      if (ask && !window.confirm(ask)) {
+        ev.preventDefault();
+        return;
+      }
+      // Renew goes through fetch so the button can show progress.
+      if (form.hasAttribute("data-renew")) {
+        ev.preventDefault();
+        if (!setLoading(form)) return;
+        var body = new URLSearchParams(new FormData(form));
+        fetch(form.action, {
+          method: "POST",
+          body: body,
+          headers: { "Content-Type": "application/x-www-form-urlencoded" }
+        }).then(function (resp) {
+          if (resp.ok || resp.status === 303) {
+            toast(tr("js_renew_ok"), "ok");
+            setTimeout(function () { window.location.reload(); }, 700);
+          } else {
+            throw new Error("status " + resp.status);
+          }
+        }).catch(function () {
+          toast(tr("js_renew_err"), "bad");
+          var btn = form.querySelector("button[type=submit]");
+          if (btn) {
+            btn.disabled = false;
+            btn.textContent = btn.dataset.original;
+            btn.classList.remove("loading");
+          }
+        });
+        return;
+      }
+      setLoading(form);
+    });
+  });
 
   // Copy buttons (one-time tunnel token).
   document.querySelectorAll(".copy-btn").forEach(function (btn) {
@@ -11,8 +81,8 @@
       if (!el) return;
       (navigator.clipboard ? navigator.clipboard.writeText(el.textContent)
         : Promise.reject()).then(function () {
-          btn.textContent = "Copied!";
-          setTimeout(function () { btn.textContent = "Copy"; }, 1500);
+          btn.textContent = tr("js_copied");
+          setTimeout(function () { btn.textContent = tr("js_copy"); }, 1500);
         }).catch(function () {
           var range = document.createRange();
           range.selectNodeContents(el);
@@ -21,6 +91,79 @@
         });
     });
   });
+
+  // --- setup apply progress: poll /setup/status/json every 2s and
+  // move the timeline along; a failed fetch (the restart breaks the
+  // connection) shows a reconnecting note instead of a dead page.
+  var progress = document.getElementById("progress");
+  if (progress && window.SETUP_PROGRESS) {
+    var phases = ["saved", "restarting", "issuing", "ready"];
+    var detail = document.getElementById("progress-detail");
+    var actions = document.getElementById("progress-actions");
+    var reconnect = document.getElementById("reconnect");
+    var misses = 0;
+
+    function render(phase) {
+      var upto = phases.indexOf(phase === "ready" ? "ready" : phase);
+      if (phase === "issuing") upto = 2;
+      progress.querySelectorAll(".step").forEach(function (li) {
+        var at = phases.indexOf(li.dataset.phase);
+        li.classList.remove("done", "current");
+        if (at < upto) li.classList.add("done");
+        else if (at === upto) li.classList.add("current");
+        if (li.dataset.phase === "saved") li.classList.add("done");
+      });
+      detail.textContent = "";
+      actions.textContent = "";
+      if (phase === "ready") {
+        detail.textContent = "";
+        var link = document.createElement("a");
+        link.href = "/login";
+        link.className = "button";
+        link.textContent = tr("status_sign_in");
+        actions.appendChild(link);
+      } else if (phase === "issuing") {
+        detail.textContent = tr("phase_issuing");
+      }
+    }
+
+    function poll() {
+      fetch(window.SETUP_PROGRESS).then(function (r) {
+        if (!r.ok) throw new Error("status " + r.status);
+        return r.json();
+      }).then(function (data) {
+        reconnect.hidden = true;
+        misses = 0;
+        render(data.phase);
+        if (data.phase === "issuing" && data.pending > 0) {
+          detail.textContent = (T.pending_jobs_n || "%d job(s) pending").replace("%d", data.pending);
+        }
+        if (data.phase !== "ready") setTimeout(poll, 2000);
+        else toast(tr("js_saved"), "ok");
+      }).catch(function () {
+        // The server restarts under us: the endpoint drops for a few
+        // seconds. Keep trying; tell the visitor why it is silent.
+        misses++;
+        reconnect.hidden = misses < 2;
+        if (misses < 30) setTimeout(poll, 2000);
+      });
+    }
+    poll();
+  }
+
+  // --- jobs page: auto-refresh the tbody while anything is pending
+  var jobsTable = document.getElementById("jobs-table");
+  if (jobsTable && jobsTable.getAttribute("data-autorefresh")) {
+    var every = parseInt(jobsTable.getAttribute("data-autorefresh"), 10) || 3000;
+    setInterval(function () {
+      fetch("/jobs/rows").then(function (r) {
+        if (!r.ok) throw new Error("status " + r.status);
+        return r.text();
+      }).then(function (html) {
+        jobsTable.querySelector("tbody").innerHTML = html;
+      }).catch(function () { /* transient; the next tick retries */ });
+    }, every);
+  }
 
   // Log viewer: poll /logs/tail?after=<lastSeq> while "follow" is on.
   var logBody = document.getElementById("log-body");

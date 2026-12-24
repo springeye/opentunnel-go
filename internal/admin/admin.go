@@ -84,6 +84,7 @@ func New(opts Options) (*Server, error) {
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /assets/", s.handleAsset)
+	mux.HandleFunc("GET /lang/{code}", s.handleLang)
 	mux.HandleFunc("GET /login", s.handleLoginPage)
 	mux.HandleFunc("POST /login", s.handleLogin)
 	mux.HandleFunc("GET /logout", s.handleLogout)
@@ -95,9 +96,12 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /setup/domain", s.auth(CapDashboard, http.HandlerFunc(s.handleSetupDomainPost)))
 	mux.Handle("GET /setup/dns", s.auth(CapDashboard, http.HandlerFunc(s.handleSetupDNS)))
 	mux.Handle("POST /setup/dns", s.auth(CapDashboard, http.HandlerFunc(s.handleSetupDNSPost)))
+	mux.Handle("GET /setup/email", s.auth(CapDashboard, http.HandlerFunc(s.handleSetupEmail)))
+	mux.Handle("POST /setup/email", s.auth(CapDashboard, http.HandlerFunc(s.handleSetupEmailPost)))
 	mux.Handle("GET /setup/confirm", s.auth(CapDashboard, http.HandlerFunc(s.handleSetupConfirm)))
 	mux.Handle("POST /setup/apply", s.auth(CapDashboard, http.HandlerFunc(s.handleSetupApply)))
 	mux.HandleFunc("GET /setup/status", s.handleSetupStatus)
+	mux.HandleFunc("GET /setup/status/json", s.handleSetupStatusJSON)
 	// User management (M9): admin only.
 	mux.Handle("GET /users", s.auth(CapUsersManage, http.HandlerFunc(s.handleUsers)))
 	mux.Handle("POST /users/new", s.auth(CapUsersManage, http.HandlerFunc(s.handleUserCreate)))
@@ -110,6 +114,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /tunnel/{id}/delete", s.auth(CapTunnelWrite, http.HandlerFunc(s.handleTunnelDelete)))
 	mux.Handle("POST /tunnel/{id}/renew", s.auth(CapTunnelWrite, http.HandlerFunc(s.handleTunnelRenew)))
 	mux.Handle("GET /jobs", s.auth(CapJobs, http.HandlerFunc(s.handleJobs)))
+	mux.Handle("GET /jobs/rows", s.auth(CapJobs, http.HandlerFunc(s.handleJobsRows)))
 	mux.Handle("GET /export", s.auth(CapExport, http.HandlerFunc(s.handleExport)))
 	mux.Handle("GET /logs", s.auth(CapLogs, http.HandlerFunc(s.handleLogs)))
 	mux.Handle("GET /logs/tail", s.auth(CapLogs, http.HandlerFunc(s.handleLogsTail)))
@@ -173,7 +178,8 @@ func (s *Server) auth(capability string, next http.HandlerFunc) http.Handler {
 		}
 		if !roleAllows(sess.role, capability) {
 			s.render(w, http.StatusForbidden, "forbidden.html", map[string]any{
-				"Layout": layout{Title: "Forbidden", Path: "", Logout: true, Role: sess.role},
+				"Layout": s.baseFor(r, s.tr(r, "forbidden_h"), ""),
+				"Role":   sess.role,
 			})
 			return
 		}
@@ -209,27 +215,52 @@ func (s *Server) render(w http.ResponseWriter, status int, page string, data any
 	}
 }
 
-// layout is the data every template receives on top of its own.
+// layout is the data every template receives on top of its own. Tr is
+// the page's translation lookup bound to the viewer's language (Tr2
+// for the one-argument messages — html/template cannot call variadic
+// func fields); I18N is the script-side string table
+// (window.ADMIN_I18N).
 type layout struct {
-	Title  string
-	Path   string
-	Logout bool
-	Role   string
+	Title    string
+	Path     string
+	Logout   bool
+	Role     string
+	User     string
+	Lang     string
+	Tr       func(string) string
+	Tr2      func(string, any) string
+	I18N     map[string]string
+	CanWrite bool
+	CanUsers bool
 }
 
-func (s *Server) base(title, path string) layout {
-	return layout{Title: title, Path: path, Logout: true}
+// base renders a signed-out page shell (login, setup, status).
+func (s *Server) base(r *http.Request, title, path string) layout {
+	lang := langFromRequest(r)
+	return layout{
+		Title: title, Path: path, Lang: lang,
+		Tr:   func(key string) string { return translate(lang, key) },
+		Tr2:  func(key string, arg any) string { return translate(lang, key, arg) },
+		I18N: jsI18N(lang),
+	}
 }
 
-// baseFor renders the shared layout with the viewer's role so the
-// nav can hide admin-only links.
+// baseFor renders the shared layout with the viewer's session: role,
+// username, and which actions the role may see (so the templates hide
+// what the role cannot do instead of answering 403).
 func (s *Server) baseFor(r *http.Request, title, path string) layout {
-	l := s.base(title, path)
+	l := s.base(r, title, path)
 	if sess := s.session(r); sess != nil {
+		l.Logout = true
 		l.Role = sess.role
+		l.User = sess.username
+		l.CanWrite = roleAllows(sess.role, CapTunnelWrite)
+		l.CanUsers = roleAllows(sess.role, CapUsersManage)
 	}
 	return l
 }
+
+// handleLang is registered in Handler().
 
 // fmtTime renders a record timestamp (or "-") in the viewer's zone.
 func fmtTime(v string) string {

@@ -92,30 +92,40 @@ func TestWizardFullFlowWritesConfigFile(t *testing.T) {
 		t.Fatalf("domain step = %d (%s)", resp.StatusCode, resp.Header.Get("Location"))
 	}
 
-	// Step: provider, credentials, email (the dnspod branch).
+	// Step: provider and credentials (the dnspod branch) → the email
+	// step follows.
 	csrf = wizardCSRF(t, client, srv, "/setup/dns")
 	resp = form(t, srv, "/setup/dns", url.Values{
 		"csrf":            {csrf},
 		"dns_provider":    {"dnspod"},
-		"acme_email":      {"ops@example.com"},
 		"cred_dnspod_id":  {"id-123456"},
 		"cred_dnspod_key": {"key-123456"},
 	}, client)
 	resp.Body.Close()
-	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/setup/confirm" {
-		t.Fatalf("dns step = %d (%s), want 303 /setup/confirm", resp.StatusCode, resp.Header.Get("Location"))
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/setup/email" {
+		t.Fatalf("dns step = %d (%s), want 303 /setup/email", resp.StatusCode, resp.Header.Get("Location"))
 	}
 
 	// A missing required credential bounces back with an error.
 	csrf = wizardCSRF(t, client, srv, "/setup/dns")
 	resp = form(t, srv, "/setup/dns", url.Values{
-		"csrf": {csrf}, "dns_provider": {"cloudflare"}, "acme_email": {"ops@example.com"},
+		"csrf": {csrf}, "dns_provider": {"cloudflare"},
 		"cred_cloudflare_zone_id": {"zone-123456"},
 	}, client)
 	if loc := resp.Header.Get("Location"); resp.StatusCode != http.StatusSeeOther || !strings.Contains(loc, "error=") {
 		t.Fatalf("incomplete creds = %d (%s), want an error redirect", resp.StatusCode, loc)
 	}
 	resp.Body.Close()
+
+	// Step: the ACME contact email.
+	csrf = wizardCSRF(t, client, srv, "/setup/email")
+	resp = form(t, srv, "/setup/email", url.Values{
+		"csrf": {csrf}, "acme_email": {"ops@example.com"},
+	}, client)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/setup/confirm" {
+		t.Fatalf("email step = %d (%s), want 303 /setup/confirm", resp.StatusCode, resp.Header.Get("Location"))
+	}
 
 	// Step: confirm renders the summary.
 	csrf = wizardCSRF(t, client, srv, "/setup/confirm")

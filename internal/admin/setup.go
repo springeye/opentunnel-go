@@ -42,9 +42,10 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 	}
 	csrf := s.csrfCookieValue(w, r)
 	s.render(w, http.StatusOK, "setup_account.html", map[string]any{
-		"Layout": layout{Title: "Set up opentunnel-go", Path: "/setup"},
+		"Layout": s.base(r, s.tr(r, "setup_title"), "/setup"),
 		"CSRF":   csrf,
-		"Error":  r.URL.Query().Get("error"),
+		"Error":  s.trSafe(r, r.URL.Query().Get("error")),
+		"Raw":    r.URL.Query().Get("raw"),
 	})
 }
 
@@ -66,15 +67,15 @@ func (s *Server) handleSetupAccount(w http.ResponseWriter, r *http.Request) {
 	username := strings.TrimSpace(r.FormValue("username"))
 	hash, err := HashPassword(r.FormValue("password"))
 	if err != nil {
-		http.Redirect(w, r, "/setup?error="+url.QueryEscape("the password must be at least 8 characters"), http.StatusSeeOther)
+		http.Redirect(w, r, "/setup?error=err_pw_short", http.StatusSeeOther)
 		return
 	}
 	if username == "" || len(username) > 64 || strings.ContainsAny(username, " \t\r\n") {
-		http.Redirect(w, r, "/setup?error="+url.QueryEscape("the username must be 1-64 characters without spaces"), http.StatusSeeOther)
+		http.Redirect(w, r, "/setup?error=err_username_invalid", http.StatusSeeOther)
 		return
 	}
 	if confirm := r.FormValue("confirm"); confirm != r.FormValue("password") {
-		http.Redirect(w, r, "/setup?error="+url.QueryEscape("the passwords do not match"), http.StatusSeeOther)
+		http.Redirect(w, r, "/setup?error=err_pw_mismatch", http.StatusSeeOther)
 		return
 	}
 	user := store.User{
@@ -85,7 +86,7 @@ func (s *Server) handleSetupAccount(w http.ResponseWriter, r *http.Request) {
 		CreatedAt:    time.Now().UTC().Format("2006-01-02T15:04:05.000Z"),
 	}
 	if err := s.store.CreateUser(r.Context(), user); err != nil {
-		http.Redirect(w, r, "/setup?error="+url.QueryEscape(err.Error()), http.StatusSeeOther)
+		http.Redirect(w, r, "/setup?raw="+url.QueryEscape(err.Error()), http.StatusSeeOther)
 		return
 	}
 	sess := s.startSession(w, &user)
