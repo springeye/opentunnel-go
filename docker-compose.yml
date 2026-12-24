@@ -39,7 +39,6 @@ services:
       HUAWEI_SECRET_KEY: ${HUAWEI_SECRET_KEY:-}
       HUAWEI_ZONE_ID: ${HUAWEI_ZONE_ID:-}
       ADMIN_LISTEN: ${ADMIN_LISTEN:-off}
-      ADMIN_TOKEN: ${ADMIN_TOKEN:-}
     volumes:
       - ./data:/data
     ports:
