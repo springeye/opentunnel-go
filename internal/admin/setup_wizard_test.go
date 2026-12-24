@@ -80,6 +80,50 @@ func TestWizardSkipKeepsLocalIssuer(t *testing.T) {
 	}
 }
 
+// TestWizardDNSStepHiddenProvidersDisabled checks the DNS step renders
+// only the selected provider's credential inputs as submittable:
+// non-selected providers' fields must be disabled (and required-free
+// in the DOM after the page's script toggles them), otherwise the
+// browser's native validation blocks submission by trying to focus
+// hidden required inputs.
+func TestWizardDNSStepHiddenProvidersDisabled(t *testing.T) {
+	srv, client, _, _, _ := newWizardServer(t)
+	runAccountStep(t, srv, client)
+
+	csrf := wizardCSRF(t, client, srv, "/setup/domain")
+	resp := form(t, srv, "/setup/domain", url.Values{"csrf": {csrf}, "domain": {"tunnel.example.com"}}, client)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("domain step = %d", resp.StatusCode)
+	}
+
+	resp, err := client.Get(srv.URL + "/setup/dns")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := bodyText(resp)
+	resp.Body.Close()
+
+	// The selected provider's fields are enabled and required.
+	if !strings.Contains(body, `<fieldset class="provider-fields" data-provider="cloudflare" >`) {
+		t.Fatal("cloudflare fieldset not rendered unhidden")
+	}
+	if !strings.Contains(body, `id="cred_cloudflare_zone_id" name="cred_cloudflare_zone_id" value="" required data-required="1" >`) {
+		t.Fatal("selected provider's required field not rendered enabled")
+	}
+	// Every other provider's fields are hidden AND disabled, with no
+	// required attribute the browser would trip over.
+	for _, frag := range []string{
+		`data-provider="dnspod" hidden>`,
+		`id="cred_dnspod_id" name="cred_dnspod_id" value="" required data-required="1" disabled>`,
+		`id="cred_dnspod_key" name="cred_dnspod_key" value="" required data-required="1" disabled>`,
+	} {
+		if !strings.Contains(body, frag) {
+			t.Fatalf("hidden provider markup missing %q", frag)
+		}
+	}
+}
+
 func TestWizardFullFlowWritesConfigFile(t *testing.T) {
 	srv, client, _, configPath, restarted := newWizardServer(t)
 	runAccountStep(t, srv, client)

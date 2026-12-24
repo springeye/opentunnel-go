@@ -14,11 +14,12 @@
       {{end}}
     </select>
     {{range .Providers}}
+    {{ $sel := .Selected }}
     <fieldset class="provider-fields" data-provider="{{.Name}}" {{if not .Selected}}hidden{{end}}>
       <legend>{{call $.Layout.Tr2 "provider_credentials" .Name}}</legend>
       {{range .Fields}}
       <label for="{{.Form}}">{{.Label}}{{if .Optional}} {{call $.Layout.Tr "optional"}}{{else}} <em>*</em>{{end}}</label>
-      <input type="text" id="{{.Form}}" name="{{.Form}}" value="{{.Value}}" {{if not .Optional}}required{{end}}>
+      <input type="text" id="{{.Form}}" name="{{.Form}}" value="{{.Value}}" {{if not .Optional}}required data-required="1"{{end}} {{if not $sel}}disabled{{end}}>
       {{end}}
     </fieldset>
     {{end}}
@@ -26,11 +27,20 @@
   </form>
 </div>
 <script>
-  // Show only the selected provider's credential fields.
+  // Show only the selected provider's credential fields. Disabled
+  // fields are neither submitted nor validated, so hidden required
+  // inputs must lose the disabled attribute when shown.
   var sel = document.getElementById('dns_provider');
   function sync() {
     document.querySelectorAll('.provider-fields').forEach(function (fs) {
-      fs.hidden = fs.getAttribute('data-provider') !== sel.value;
+      var show = fs.getAttribute('data-provider') === sel.value;
+      fs.hidden = !show;
+      fs.querySelectorAll('input').forEach(function (inp) {
+        inp.disabled = !show;
+        if (inp.getAttribute('data-required') === '1') {
+          if (show) { inp.setAttribute('required', ''); } else { inp.removeAttribute('required'); }
+        }
+      });
     });
   }
   sel.addEventListener('change', sync);
