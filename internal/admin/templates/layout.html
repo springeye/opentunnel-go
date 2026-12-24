@@ -19,6 +19,7 @@
       <a href="/live" {{if eq .Layout.Path "/live"}}class="here"{{end}}>{{call .Layout.Tr "nav_live"}}</a>
       <a href="/export">{{call .Layout.Tr "nav_export"}}</a>
       {{if .Layout.CanUsers}}<a href="/users" {{if eq .Layout.Path "/users"}}class="here"{{end}}>{{call .Layout.Tr "nav_users"}}</a>{{end}}
+      {{if .Layout.CanSettings}}<a href="/settings" {{if eq .Layout.Path "/settings"}}class="here"{{end}}>{{call .Layout.Tr "nav_settings"}}</a>{{end}}
     </nav>
     <div class="sidebar-foot">
       <div class="who">{{.Layout.User}}</div>

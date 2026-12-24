@@ -251,15 +251,18 @@ func run() error {
 	restartCh := make(chan struct{}, 1)
 	if cfg.AdminListen != "off" {
 		console, err := admin.New(admin.Options{
-			Store:      st,
-			Tunnels:    tunnels,
-			Bridges:    bridges,
-			Limits:     limiter,
-			Ring:       ring,
-			Domain:     cfg.Domain,
-			ConfigFile: cfg.ConfigFilePath,
-			Issuer:     cfg.Issuer,
-			ACMEURL:    cfg.ACMEURL,
+			Store:        st,
+			Tunnels:      tunnels,
+			Bridges:      bridges,
+			Limits:       limiter,
+			Ring:         ring,
+			Domain:       cfg.Domain,
+			ConfigFile:   cfg.ConfigFilePath,
+			Issuer:       cfg.Issuer,
+			ACMEURL:      cfg.ACMEURL,
+			DNSProvider:  cfg.DNSProvider,
+			ACMEEmail:    cfg.ACMEEmail,
+			ConfigLoaded: cfg.LoadedFromFile,
 			Restart: func() {
 				select {
 				case restartCh <- struct{}{}:

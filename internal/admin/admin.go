@@ -46,24 +46,35 @@ type Options struct {
 	// directory the certificate comes from (staging or production).
 	Issuer  string
 	ACMEURL string
-	Restart func()
+	// DNSProvider and ACMEEmail are the effective DNS_PROVIDER and
+	// ACME_EMAIL: the settings summary shows the provider and the
+	// reconfigure wizard prefills the contact (M11). ConfigLoaded
+	// reports whether a config file was applied at startup.
+	DNSProvider  string
+	ACMEEmail    string
+	ConfigLoaded bool
+	Restart      func()
 }
 
 // Server is the admin console.
 type Server struct {
-	store      *store.Store
-	tunnels    *service.Service
-	bridges    *bridge.Manager
-	limits     *limits.Limits
-	ring       *logging.Ring
-	domain     string
-	configFile string
-	issuer     string
-	acmeURL    string
-	restart    func()
-	tmpl       *template.Template
-	sessions   map[string]*adminSession
-	sessMu     sync.Mutex
+	store        *store.Store
+	tunnels      *service.Service
+	bridges      *bridge.Manager
+	limits       *limits.Limits
+	ring         *logging.Ring
+	domain       string
+	configFile   string
+	issuer       string
+	acmeURL      string
+	dnsProvider  string
+	acmeEmail    string
+	configLoaded bool
+	reissue      func() (bool, error)
+	restart      func()
+	tmpl         *template.Template
+	sessions     map[string]*adminSession
+	sessMu       sync.Mutex
 }
 
 // New builds the console and parses its embedded templates.
@@ -73,18 +84,21 @@ func New(opts Options) (*Server, error) {
 		return nil, err
 	}
 	return &Server{
-		store:      opts.Store,
-		tunnels:    opts.Tunnels,
-		bridges:    opts.Bridges,
-		limits:     opts.Limits,
-		ring:       opts.Ring,
-		domain:     strings.ToLower(opts.Domain),
-		configFile: opts.ConfigFile,
-		issuer:     opts.Issuer,
-		acmeURL:    opts.ACMEURL,
-		restart:    opts.Restart,
-		tmpl:       tmpl,
-		sessions:   make(map[string]*adminSession),
+		store:        opts.Store,
+		tunnels:      opts.Tunnels,
+		bridges:      opts.Bridges,
+		limits:       opts.Limits,
+		ring:         opts.Ring,
+		domain:       strings.ToLower(opts.Domain),
+		configFile:   opts.ConfigFile,
+		issuer:       opts.Issuer,
+		acmeURL:      opts.ACMEURL,
+		dnsProvider:  opts.DNSProvider,
+		acmeEmail:    opts.ACMEEmail,
+		configLoaded: opts.ConfigLoaded,
+		restart:      opts.Restart,
+		tmpl:         tmpl,
+		sessions:     make(map[string]*adminSession),
 	}, nil
 }
 
@@ -112,6 +126,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /setup/status", s.handleSetupStatus)
 	mux.HandleFunc("GET /setup/status/json", s.handleSetupStatusJSON)
 	mux.HandleFunc("GET /setup/status/logs", s.handleSetupStatusLogs)
+	// Settings (M11): the configuration summary page; admin only.
+	mux.Handle("GET /settings", s.auth(CapSettings, http.HandlerFunc(s.handleSettings)))
 	// User management (M9): admin only.
 	mux.Handle("GET /users", s.auth(CapUsersManage, http.HandlerFunc(s.handleUsers)))
 	mux.Handle("POST /users/new", s.auth(CapUsersManage, http.HandlerFunc(s.handleUserCreate)))
@@ -231,17 +247,18 @@ func (s *Server) render(w http.ResponseWriter, status int, page string, data any
 // func fields); I18N is the script-side string table
 // (window.ADMIN_I18N).
 type layout struct {
-	Title    string
-	Path     string
-	Logout   bool
-	Role     string
-	User     string
-	Lang     string
-	Tr       func(string) string
-	Tr2      func(string, any) string
-	I18N     map[string]string
-	CanWrite bool
-	CanUsers bool
+	Title       string
+	Path        string
+	Logout      bool
+	Role        string
+	User        string
+	Lang        string
+	Tr          func(string) string
+	Tr2         func(string, any) string
+	I18N        map[string]string
+	CanWrite    bool
+	CanUsers    bool
+	CanSettings bool
 }
 
 // base renders a signed-out page shell (login, setup, status).
@@ -266,6 +283,7 @@ func (s *Server) baseFor(r *http.Request, title, path string) layout {
 		l.User = sess.username
 		l.CanWrite = roleAllows(sess.role, CapTunnelWrite)
 		l.CanUsers = roleAllows(sess.role, CapUsersManage)
+		l.CanSettings = roleAllows(sess.role, CapSettings)
 	}
 	return l
 }

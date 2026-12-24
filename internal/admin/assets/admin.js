@@ -44,21 +44,25 @@
         return;
       }
       // Renew goes through fetch so the button can show progress.
-      if (form.hasAttribute("data-renew")) {
+      if (form.hasAttribute("data-renew") || form.hasAttribute("data-reissue")) {
         ev.preventDefault();
         if (!setLoading(form)) return;
+        var okMsg = form.hasAttribute("data-renew") ? tr("js_renew_ok") : tr("js_reissue_ok");
         var body = new URLSearchParams(new FormData(form));
         fetch(form.action, {
           method: "POST",
           body: body,
           headers: { "Content-Type": "application/x-www-form-urlencoded" }
         }).then(function (resp) {
+          // Fetch follows the 303 to /settings?reissue=… automatically;
+          // a final 200 means the reissue was accepted (the follow-up
+          // page carries pending/error alerts for the non-303 cases).
           if (resp.ok || resp.status === 303) {
-            toast(tr("js_renew_ok"), "ok");
+            toast(okMsg, "ok");
             setTimeout(function () { window.location.reload(); }, 700);
-          } else {
-            throw new Error("status " + resp.status);
+            return;
           }
+          throw new Error("status " + resp.status);
         }).catch(function () {
           toast(tr("js_renew_err"), "bad");
           var btn = form.querySelector("button[type=submit]");

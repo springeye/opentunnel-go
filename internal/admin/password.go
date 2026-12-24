@@ -130,6 +130,7 @@ const (
 	CapLogs        = "logs"          // log viewer and tail
 	CapLive        = "live"          // live monitor and stats
 	CapUsersManage = "users:manage"  // create and delete accounts
+	CapSettings    = "settings"      // the settings page, reissue and reconfiguration (M11)
 )
 
 // ErrForbidden is returned by the capability check for a role that
@@ -144,7 +145,7 @@ func roleAllows(role, capability string) bool {
 	case RoleAdmin:
 		return true
 	case RoleOperator:
-		return capability != CapUsersManage
+		return capability != CapUsersManage && capability != CapSettings
 	case RoleViewer:
 		switch capability {
 		case CapDashboard, CapJobs, CapExport, CapLogs, CapLive:

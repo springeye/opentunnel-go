@@ -1,0 +1,23 @@
+{{define "settings.html"}}
+{{template "head" .}}
+<h1>{{call $.Layout.Tr "title_settings"}}</h1>
+<p>{{call $.Layout.Tr "settings_intro"}}</p>
+{{if .ReissuePending}}
+<p class="alert warn">{{call $.Layout.Tr "reissue_pending"}}</p>
+{{else if .ReissueErr}}
+<p class="alert error">{{call $.Layout.Tr "reissue_failed"}}{{if .ReissueRaw}} — {{.ReissueRaw}}{{end}}</p>
+{{end}}
+<table class="kv">
+  <tbody>
+  {{range .Rows}}
+    <tr><th>{{.Label}}</th><td>
+      {{if .Badge}}<span class="badge {{if .IsWarn}}warn{{else}}ok{{end}}">{{.Badge}}</span> {{end}}
+      {{.Value}}
+    </td></tr>
+  {{end}}
+  </tbody>
+</table>
+<p><a class="button" href="/reconfigure">{{call $.Layout.Tr "reconfigure_btn"}}</a></p>
+<p class="detail">{{call $.Layout.Tr "reconfigure_note"}}</p>
+{{template "foot" .}}
+{{end}}
