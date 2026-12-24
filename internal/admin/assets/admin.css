@@ -59,6 +59,10 @@ input, select { background: var(--bg); color: var(--fg); border: 1px solid var(-
 
 .error { color: var(--bad); }
 .warn { color: var(--warn); }
+.ok { color: var(--ok); }
+button.secondary, a.secondary { background: var(--line); color: var(--fg); margin-left: 10px; }
+fieldset { border: 1px solid var(--line); border-radius: 8px; margin: 12px 0; padding: 12px; }
+fieldset legend { color: var(--dim); font-size: 12px; }
 .token-box { display: flex; gap: 10px; align-items: center; background: var(--panel);
   border: 1px solid var(--warn); border-radius: 10px; padding: 12px 16px; margin: 12px 0; }
 .token-box code { font-size: 15px; word-break: break-all; color: var(--warn); }

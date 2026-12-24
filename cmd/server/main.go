@@ -243,6 +243,9 @@ func run() error {
 	// setup wizard creates the first one on first visit).
 	var adminSrv *http.Server
 	adminErr := make(chan error, 1)
+	// The setup wizard's apply step asks for a self-restart after it
+	// wrote the config file (M9).
+	restartCh := make(chan struct{}, 1)
 	if cfg.AdminListen != "off" {
 		console, err := admin.New(admin.Options{
 			Store:      st,
@@ -252,6 +255,12 @@ func run() error {
 			Ring:       ring,
 			Domain:     cfg.Domain,
 			ConfigFile: cfg.ConfigFilePath,
+			Restart: func() {
+				select {
+				case restartCh <- struct{}{}:
+				default:
+				}
+			},
 		})
 		if err != nil {
 			return err
@@ -267,6 +276,7 @@ func run() error {
 		}()
 	}
 
+	restartRequested := false
 	select {
 	case <-ctx.Done():
 		logger.Info("shutdown signal received")
@@ -282,6 +292,9 @@ func run() error {
 		if err != nil && !errors.Is(err, http.ErrServerClosed) {
 			return err
 		}
+	case <-restartCh:
+		logger.Info("restart requested by the setup wizard; re-executing")
+		restartRequested = true
 	}
 
 	// Graceful shutdown: stop the listeners first (relay, plain HTTP,
@@ -304,6 +317,16 @@ func run() error {
 		runner.WaitIdle()
 	}
 	logger.Info("bye")
+	if restartRequested {
+		// The listeners are down; close the store too (the deferred
+		// close would only run after Exec, which never returns), then
+		// replace the process image with a fresh instance that reads
+		// the new config file.
+		if err := st.Close(); err != nil {
+			logger.Error("store close before restart", "err", err)
+		}
+		return restartSelf()
+	}
 	return nil
 }
 

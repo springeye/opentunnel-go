@@ -4,9 +4,9 @@
   <h1>Applying…</h1>
   <p>The configuration was written to <code>{{.ConfigPath}}</code>.
   {{if .WillRestart}}The server is restarting itself now — sign in again
-  in a few seconds and the certificate for your domain will be issued
-  automatically. Its progress appears on the dashboard and the Jobs
-  page.{{else}}Restart the server process to apply it.{{end}}</p>
+  in a few seconds. The certificate state shows on
+  <a href="/setup/status">the status page</a>.{{else}}Restart the
+  server process to apply it.{{end}}</p>
   <p><a href="/">Back to the dashboard</a></p>
 </div>
 {{template "foot" .}}

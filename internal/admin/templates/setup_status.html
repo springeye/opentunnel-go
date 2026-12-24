@@ -1,0 +1,20 @@
+{{define "setup_status.html"}}
+{{template "head" .}}
+<div class="login-card">
+  <h1>Setup status</h1>
+  {{if eq .Phase "restarting"}}
+  <p>The server is restarting with the new configuration… reload this
+  page in a few seconds.</p>
+  {{else if eq .Phase "ready"}}
+  <p class="ok">The certificate for your domain is issued and ready.
+  It expires on <strong>{{.Expiry}}</strong> (renewed automatically
+  before then).</p>
+  <p><a href="/login">Sign in</a></p>
+  {{else}}
+  <p>The certificate for your domain is being issued
+  ({{.Pending}} job(s) pending). This usually takes a few seconds;
+  reload to refresh.</p>
+  {{end}}
+</div>
+{{template "foot" .}}
+{{end}}

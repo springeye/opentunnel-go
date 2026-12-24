@@ -177,6 +177,8 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
+	// A sign-in retires the public setup status page.
+	s.clearSetupMarker(r)
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 

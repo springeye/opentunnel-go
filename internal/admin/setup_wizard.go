@@ -6,6 +6,7 @@
 package admin
 
 import (
+	"log/slog"
 	"net/http"
 	"net/url"
 	"sort"
@@ -271,9 +272,15 @@ func (s *Server) handleSetupApply(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "writing the config file failed: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
+	// The status page (public, marker-gated) survives the restart:
+	// sessions are in-memory and the new process will ask for a fresh
+	// sign-in.
+	if err := s.store.SetMeta(r.Context(), setupMarkerKey, setupMarkerValue); err != nil {
+		slog.Error("setup marker", "err", err)
+	}
 	s.render(w, http.StatusOK, "setup_restarting.html", map[string]any{
-		"Layout":     s.baseFor(r, "Setup: applying", "/setup/apply"),
-		"ConfigPath": s.configFile,
+		"Layout":      s.baseFor(r, "Setup: applying", "/setup/apply"),
+		"ConfigPath":  s.configFile,
 		"WillRestart": s.restart != nil,
 	})
 	if s.restart != nil {
