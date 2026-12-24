@@ -34,17 +34,25 @@
 
 ## 三步部署
 
-```sh
-# 1. 获取 compose 文件（clone 或下载 release）
-git clone https://github.com/springeye/opentunnel-go.git && cd opentunnel-go
-#    或从 release 下载 docker-compose.prod.yml，放进一个空目录。
+不需要 clone：compose 文件直接引用每次 release 都会发布的现成镜像
+`ghcr.io/springeye/opentunnel-go`。
 
-# 2. 启动（本地构建镜像；现成镜像见下文）
-docker compose -f docker-compose.prod.yml up -d --build server
+```sh
+# 1. 把 compose 文件下载到一个空目录
+curl -O https://raw.githubusercontent.com/springeye/opentunnel-go/main/docker-compose.prod.yml
+
+# 2. 拉取镜像并启动
+docker compose -f docker-compose.prod.yml pull
+docker compose -f docker-compose.prod.yml up -d
 
 # 3. 浏览器打开 http://<host>:9090/，按 setup 向导操作：
 #    创建 admin 账户，填域名、DNS provider 及其凭据、ACME 邮箱，应用。
 ```
+
+**版本固定**：compose 文件默认指向 `:latest`——试跑没问题。生产
+建议把 `image:` 行（或 override 文件）固定到 release tag，如
+`ghcr.io/springeye/opentunnel-go:<tag>`（从 `:1.0.0` 起），
+升级时显式拉取对应 tag——见[升级与回滚](#升级与回滚)。
 
 Apply 写入 `data/config.json`（权限 0600）后服务端自行重启；
 `/setup/status` 页面显示证书签发进度，就绪后显示有效期。之后用
@@ -60,18 +68,16 @@ opentunnel route add 4096
 `OPENTUNNEL_API=https://tunnel.example.com:8443`。`--ca-cert
 data/local-ca.pem` 只用于下文 `ISSUER=local` 的局域网试跑。）
 
-### 使用现成镜像
+### 改为源码构建
 
-Release 会发布镜像 `ghcr.io/springeye/opentunnel-go`。在
-`docker-compose.prod.override.yml` 里把镜像指过去即可跳过构建：
+如果想自己构建镜像（离线主机、本地补丁），clone 仓库后加
+`--build`——compose 文件用同一个 Dockerfile 构建，并以 `image:`
+的名字打本地标签：
 
-```yaml
-services:
-  server:
-    image: ghcr.io/springeye/opentunnel-go:latest
+```sh
+git clone https://github.com/springeye/opentunnel-go.git && cd opentunnel-go
+docker compose -f docker-compose.prod.yml up -d --build server
 ```
-
-并去掉上面命令中的 `--build`。
 
 ### 测试建议：Let's Encrypt staging
 
@@ -110,10 +116,10 @@ certificate now** 按钮（仅 `ISSUER=acme`）——切换 CA 或证书被吊�
 ### 用环境变量（传统路径）
 
 ```sh
-# 1. 构建并启动
+# 1. 构建并启动（源码构建时加 --build）
 $env:ISSUER="acme"; $env:ACME_EMAIL="you@example.com"
 $env:CLOUDFLARE_ZONE_ID="<zone-id>"; $env:CLOUDFLARE_API_TOKEN="<token>"
-docker compose -f docker-compose.prod.yml up -d --build server
+docker compose -f docker-compose.prod.yml up -d server
 
 # 2. 跟踪日志直到 API 域名证书签发完成
 docker compose -f docker-compose.prod.yml logs -f server
@@ -126,6 +132,22 @@ docker compose -f docker-compose.prod.yml logs -f server
 ACME DNS-01 挑战通过 `DNS_PROVIDER` 及其凭据变量所配置的 DNS
 provider 创建——见下文"DNS provider 凭据"。向导的凭据字段与这些
 变量一一对应。
+
+### `.env` 文件
+
+Docker Compose 会自动读取放在 `docker-compose.prod.yml` 旁边的
+`.env` 文件，用它填充 compose 文件里的 `${VAR}` 占位符。可以从仓库
+中的
+[.env.example](https://github.com/springeye/opentunnel-go/blob/main/.env.example)
+入手（`curl -O
+https://raw.githubusercontent.com/springeye/opentunnel-go/main/.env.example`
+下载），重命名为 `.env` 并按需填写——各家 DNS provider 的凭据变量
+对已按注释分组写好。
+
+上面的优先级规则同样适用：`.env` 里设置的值会成为显式环境变量，
+**优先于 `data/config.json`**。因此如果打算用 setup 向导配置服务
+端，`.env` 里与向导重叠的项（域名、issuer、ACME 邮箱、DNS
+provider 及凭据）请保持注释或留空。
 
 ## 我该走哪条路径？
 
@@ -279,23 +301,27 @@ tcp:
 2. **继续服务 NAS 自己的其他 Web 服务**——照常不动。
 
 NAS 想把隧道域名放上 443，推荐做法是用 Docker 跑 SNI 透传——
-你本来就有 Docker（这正是本文档的前置条件）。最小配置：
+你本来就有 Docker（这正是本文档的前置条件），而且仓库已经内置了
+现成的栈：
+[`docker-compose.passthrough.yml`](https://github.com/springeye/opentunnel-go/blob/main/docker-compose.passthrough.yml)
+与其配套的
+[`nginx-passthrough.conf`](https://github.com/springeye/opentunnel-go/blob/main/nginx-passthrough.conf)。
+把两个文件下载到同一个空目录（把 conf 里的 `tunnel.example.com`
+占位符改成你的域名）并启动：
 
-```yaml
-# docker-compose.passthrough.yml
-services:
-  passthrough:
-    image: nginx:alpine
-    network_mode: host          # 直接监听 NAS 的 443 端口
-    volumes:
-      - ./nginx-passthrough.conf:/etc/nginx/nginx.conf:ro
-    restart: unless-stopped
+```sh
+curl -O https://raw.githubusercontent.com/springeye/opentunnel-go/main/docker-compose.passthrough.yml
+curl -O https://raw.githubusercontent.com/springeye/opentunnel-go/main/nginx-passthrough.conf
+# 把 nginx-passthrough.conf 里的 tunnel.example.com 改成你的域名
+docker compose -f docker-compose.passthrough.yml up -d
 ```
 
-`nginx-passthrough.conf` 使用路径二给出的 `stream` 块
-（`tunnel.example.com` 与 `*.tunnel.example.com` 的 SNI 路由 →
-`127.0.0.1:8443`）；Traefik TCP 路由是其中给出的另一种方式。host
-网络最简单；Traefik 容器配 `:443` TCP entrypoint 效果相同。
+conf 就是上文路径二的 `stream` 块（`tunnel.example.com` 与
+`*.tunnel.example.com` 的 SNI 路由 → `127.0.0.1:8443`）；Traefik
+TCP 路由是其中给出的另一种方式。该栈独立运行——**不要**通过多个
+`-f` 参数与 `docker-compose.prod.yml` 叠加，把它作为独立项目运行
+（见透传 compose 文件的头部注释）。host 网络最简单；Traefik 容器
+配 `:443` TCP entrypoint 效果相同。
 
 ## Cloudflare 在前
 
@@ -462,17 +488,28 @@ docker compose -f docker-compose.prod.yml up -d server
 
 ### 数据目录权限
 
-在宿主机上，把 `data/` 与 `data-backups/` 限制为运行 Docker
-Compose 的用户（容器以非 root 用户运行；其创建的文件属主可写）：
-`chmod 700 data data-backups`，备份保持 `0600`（备份脚本对自己
-的输出已这样做）。
+镜像以**非 root 用户**（`app`，Alpine 系统账户，uid/gid 100——如
+果对你的部署有影响，可用 `docker compose -f
+docker-compose.prod.yml exec server id` 核实）运行服务端。容器在
+bind mount 里创建的文件属主就是这个 uid，因此在宿主机上：
+
+- 若 `data/` 对 uid 100 不可写，启动前执行一次
+  `chown -R 100:100 data`（恢复备份后同样如此）；
+- 否则无需任何手工 `chown`。
+
+与属主无关地，把 `data/` 与 `data-backups/` 限制为运行 Docker
+Compose 的用户：`chmod 700 data data-backups`，备份保持 `0600`
+（备份脚本对自己的输出已这样做）。
 
 ## 升级与回滚
 
-版本化：构建以 git tag 打镜像标签——`docker build -t
-opentunnel-go:<git-tag> .`——而 `docker-compose.prod.yml` 固定
-`image: opentunnel-go:prod`；把该名字（或 override 文件）指向你要
-运行的 tag。
+版本化：每个 release tag 都会发布镜像
+`ghcr.io/springeye/opentunnel-go:<tag>`（外加移动的
+`:latest`）。`docker-compose.prod.yml` 默认引用 `:latest`；生产请
+固定要运行的 tag——把 `image:` 行（或 override 文件）指向
+`ghcr.io/springeye/opentunnel-go:<tag>`。源码构建时用同名
+标签：`docker build -t
+ghcr.io/springeye/opentunnel-go:<git-tag> .`
 
 ### 升级
 
@@ -481,10 +518,9 @@ opentunnel-go:<git-tag> .`——而 `docker-compose.prod.yml` 固定
 #    数据唯一的回滚路径。
 scripts/backup.sh
 
-# 2. 构建新版本并重打标签
-git fetch --tags
-docker build -t opentunnel-go:<new-tag> .
-docker tag opentunnel-go:<new-tag> opentunnel-go:prod
+# 2. 切到新版本：把 compose 文件（或 override）里固定的 tag 改为
+#    新版本，然后拉取新镜像
+docker compose -f docker-compose.prod.yml pull
 
 # 3. 重建容器
 docker compose -f docker-compose.prod.yml up -d server
@@ -506,9 +542,10 @@ schema 对未来迁移不保证可用。这就是第 1 步备份是强制项的�
 ### 回滚
 
 ```sh
-# 1. 停止并回退镜像
+# 1. 停止并回退镜像：把 compose 文件（或 override）里固定的 tag
+#    改回上一个 release，然后
 docker compose -f docker-compose.prod.yml stop server
-docker tag opentunnel-go:<previous-tag> opentunnel-go:prod
+docker compose -f docker-compose.prod.yml pull
 
 # 2. 若失败版本迁移过 schema（看日志里的 "migration"），恢复升级
 #    前的数据库快照（见上文"备份与恢复"）；否则跳过。

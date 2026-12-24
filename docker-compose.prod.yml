@@ -1,5 +1,17 @@
 # Production Compose for tunnel.example.com
 #
+# Two ways to use this file:
+#
+#   1. Clone-free (prebuilt image from ghcr):
+#        curl -O https://raw.githubusercontent.com/springeye/opentunnel-go/main/docker-compose.prod.yml
+#        docker compose -f docker-compose.prod.yml pull && docker compose -f docker-compose.prod.yml up -d
+#
+#   2. From source (builds the image locally, needs the cloned repo):
+#        docker compose -f docker-compose.prod.yml up -d --build
+#
+# `image:` below names the prebuilt image and doubles as the local tag
+# when building, so both paths converge on the same container.
+#
 # Relationship to docker-compose.yml (development):
 #   Do NOT stack the two files with `-f docker-compose.yml -f
 #   docker-compose.prod.yml`. Compose merges port lists by appending,
@@ -20,7 +32,7 @@
 services:
   server:
     build: .
-    image: opentunnel-go:prod
+    image: ghcr.io/springeye/opentunnel-go:latest
     restart: unless-stopped
     environment:
       OPENTUNNEL_DOMAIN: ${OPENTUNNEL_DOMAIN:-tunnel.example.com}

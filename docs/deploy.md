@@ -35,18 +35,28 @@ So the whole public surface is two ports: the visitor/client port
 
 ## Three-step deployment
 
-```sh
-# 1. Get the compose file (clone or download the release)
-git clone https://github.com/springeye/opentunnel-go.git && cd opentunnel-go
-#    or download docker-compose.prod.yml from a release and put it in an empty directory.
+No git clone needed: the compose file references the prebuilt image
+published by every release at `ghcr.io/springeye/opentunnel-go`.
 
-# 2. Start (builds the image locally; see below for a prebuilt image)
-docker compose -f docker-compose.prod.yml up -d --build server
+```sh
+# 1. Download the compose file into an empty directory
+curl -O https://raw.githubusercontent.com/springeye/opentunnel-go/main/docker-compose.prod.yml
+
+# 2. Pull the image and start
+docker compose -f docker-compose.prod.yml pull
+docker compose -f docker-compose.prod.yml up -d
 
 # 3. Open http://<host>:9090/ in a browser and follow the setup wizard:
 #    create the admin account, fill in the domain, the DNS provider
 #    with its credentials and the ACME email, apply.
 ```
+
+**Version pinning**: the compose file points at `:latest` by default —
+fine for trying it out. For production, pin a release tag by editing
+the `image:` line (or an override file) to
+`ghcr.io/springeye/opentunnel-go:<tag>` (e.g. `:1.0.0` and up),
+and pull that tag explicitly on upgrades — see
+[Upgrading and rolling back](#upgrading-and-rolling-back).
 
 Apply writes `data/config.json` (mode 0600) and the server restarts
 itself; the `/setup/status` page shows the certificate being issued
@@ -64,19 +74,17 @@ opentunnel route add 4096
 `--ca-cert data/local-ca.pem` flag is only for the `ISSUER=local`
 LAN trial below.)
 
-### Using a prebuilt image
+### Building from source instead
 
-Releases publish an image at `ghcr.io/springeye/opentunnel-go`. Skip the
-build by pointing the compose file at it — in
-`docker-compose.prod.override.yml`:
+If you prefer building the image yourself (offline hosts, custom
+patches), clone the repository and add `--build` — the compose file
+builds the same Dockerfile and tags it with the `image:` name from
+above:
 
-```yaml
-services:
-  server:
-    image: ghcr.io/springeye/opentunnel-go:latest
+```sh
+git clone https://github.com/springeye/opentunnel-go.git && cd opentunnel-go
+docker compose -f docker-compose.prod.yml up -d --build server
 ```
-
-and drop `--build` from the command above.
 
 ### Testing tip: Let's Encrypt staging
 
@@ -122,10 +130,10 @@ until the new one is installed.
 ### With environment variables (the classic path)
 
 ```sh
-# 1. Build and start
+# 1. Build and start (add --build when building from source)
 $env:ISSUER="acme"; $env:ACME_EMAIL="you@example.com"
 $env:CLOUDFLARE_ZONE_ID="<zone-id>"; $env:CLOUDFLARE_API_TOKEN="<token>"
-docker compose -f docker-compose.prod.yml up -d --build server
+docker compose -f docker-compose.prod.yml up -d server
 
 # 2. Watch the logs until the API-domain certificate is issued
 docker compose -f docker-compose.prod.yml logs -f server
@@ -139,6 +147,24 @@ The ACME DNS-01 challenge is created through the DNS provider
 configured with `DNS_PROVIDER` and its credential variables — see
 "DNS provider credentials" below. The wizard's credential fields map
 one to one onto those variables.
+
+### The `.env` file
+
+Docker Compose automatically reads a `.env` file placed next to
+`docker-compose.prod.yml` and fills the file's `${VAR}` placeholders
+from it. Start from the checked-in
+[.env.example](https://github.com/springeye/opentunnel-go/blob/main/.env.example)
+(download it with `curl -O
+https://raw.githubusercontent.com/springeye/opentunnel-go/main/.env.example`),
+rename it to `.env` and fill in what you need — the commented DNS
+provider credential pairs for each supported provider are already
+there.
+
+The same priority rule as above applies: values set in `.env` become
+explicit environment variables and **win over `data/config.json`**, so
+if you plan to configure the server through the setup wizard, leave
+the lines the wizard also manages (domain, issuer, ACME email, DNS
+provider and credentials) commented or empty in `.env`.
 
 ## Which path do I take?
 
@@ -309,23 +335,27 @@ It can legitimately do two other things:
 
 For the tunnel domain on a NAS that wants port 443, the recommended
 way is to run the SNI passthrough in Docker — you already have Docker
-(it is this document's prerequisite). A minimal stack:
+(it is this document's prerequisite), and the repository ships a
+ready-made stack:
+[`docker-compose.passthrough.yml`](https://github.com/springeye/opentunnel-go/blob/main/docker-compose.passthrough.yml)
+with its
+[`nginx-passthrough.conf`](https://github.com/springeye/opentunnel-go/blob/main/nginx-passthrough.conf).
+Download both into the same empty directory (adjust the conf's
+`tunnel.example.com` placeholders to your domain) and start:
 
-```yaml
-# docker-compose.passthrough.yml
-services:
-  passthrough:
-    image: nginx:alpine
-    network_mode: host          # listens on the NAS's port 443 directly
-    volumes:
-      - ./nginx-passthrough.conf:/etc/nginx/nginx.conf:ro
-    restart: unless-stopped
+```sh
+curl -O https://raw.githubusercontent.com/springeye/opentunnel-go/main/docker-compose.passthrough.yml
+curl -O https://raw.githubusercontent.com/springeye/opentunnel-go/main/nginx-passthrough.conf
+# edit tunnel.example.com in nginx-passthrough.conf to your domain
+docker compose -f docker-compose.passthrough.yml up -d
 ```
 
-with the `stream` block from Path 2 as `nginx-passthrough.conf`
-(SNI routes for `tunnel.example.com` and
-`*.tunnel.example.com` → `127.0.0.1:8443`), plus Traefik's TCP
-routing as the alternative shown there. Host networking keeps it
+The conf is the `stream` block from Path 2 above (SNI routes for
+`tunnel.example.com` and `*.tunnel.example.com` → `127.0.0.1:8443`);
+Traefik's TCP routing remains the alternative shown there. The stack
+is standalone — do **not** stack it with `docker-compose.prod.yml`
+via multiple `-f` flags; run it as its own project (see the header
+comment of the passthrough compose file). Host networking keeps it
 simple; a Traefik container with a `:443` TCP entrypoint works the
 same way.
 
@@ -520,17 +550,31 @@ snapshot resume renewing normally.
 
 ### Data directory permissions
 
-On the host, restrict `data/` and `data-backups/` to the user running
-Docker Compose (the containers run as a non-root user; files they
-create are owner-writable): `chmod 700 data data-backups` and keep
-backups at `0600` (the backup script does this for its own output).
+The image runs the server as a **non-root user** (`app`, the Alpine
+system account, uid/gid 100 — verify with `docker compose -f
+docker-compose.prod.yml exec server id` if it matters for your setup).
+Files the container creates in the bind mount are owned by that uid,
+so on the host:
+
+- if `data/` is not writable by uid 100, run `chown -R 100:100 data`
+  once before starting (or `chown -R 100:100` after a restore);
+- otherwise no manual `chown` is needed.
+
+Independently of ownership, restrict `data/` and `data-backups/` to
+the user running Docker Compose: `chmod 700 data data-backups` and
+keep backups at `0600` (the backup script does this for its own
+output).
 
 ## Upgrading and rolling back
 
-Versioning: builds are tagged from git — `docker build -t
-opentunnel-go:<git-tag> .` — and `docker-compose.prod.yml` pins
-`image: opentunnel-go:prod`; point that name (or an override file) at
-the tag you intend to run.
+Versioning: every release tag publishes an image at
+`ghcr.io/springeye/opentunnel-go:<tag>` (plus a moving
+`:latest`). `docker-compose.prod.yml` references `:latest` by default;
+for production, pin the tag you intend to run — edit the `image:` line
+(or point an override file) at
+`ghcr.io/springeye/opentunnel-go:<tag>`. When building from
+source, tag your build with the same name:
+`docker build -t ghcr.io/springeye/opentunnel-go:<git-tag> .`
 
 ### Upgrade
 
@@ -539,10 +583,9 @@ the tag you intend to run.
 #    migrations, and the backup is the only rollback path for the data.
 scripts/backup.sh
 
-# 2. Build the new version and retag
-git fetch --tags
-docker build -t opentunnel-go:<new-tag> .
-docker tag opentunnel-go:<new-tag> opentunnel-go:prod
+# 2. Move to the new version: bump the pinned tag in the compose file
+#    (or override), then pull the new image
+docker compose -f docker-compose.prod.yml pull
 
 # 3. Recreate the container
 docker compose -f docker-compose.prod.yml up -d server
@@ -568,9 +611,10 @@ database snapshot from before it.
 ### Rollback
 
 ```sh
-# 1. Stop and roll the image back
+# 1. Stop and roll the image back: set the pinned tag in the compose
+#    file (or override) back to the previous release, then
 docker compose -f docker-compose.prod.yml stop server
-docker tag opentunnel-go:<previous-tag> opentunnel-go:prod
+docker compose -f docker-compose.prod.yml pull
 
 # 2. If the failed version migrated the schema (check the logs for
 #    "migration"), restore the pre-upgrade database snapshot

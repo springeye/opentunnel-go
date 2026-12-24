@@ -1,0 +1,26 @@
+# SNI passthrough reverse proxy for the tunnel domain.
+# See docs/deploy.md — "Path 2 — behind a reverse proxy (SNI
+# passthrough)" and "The NAS's own reverse proxy (DSM & friends)".
+#
+# This is a STANDALONE stack for hosts whose nginx/Traefik already own
+# port 443: run it by itself, do NOT stack it with docker-compose.prod.yml
+# via multiple -f flags (the two are separate projects and the proxy
+# uses host networking). For users who do not need it, the main
+# docker-compose.prod.yml works out of the box without this file.
+#
+# Usage:
+#   curl -O https://raw.githubusercontent.com/springeye/opentunnel-go/main/docker-compose.passthrough.yml
+#   curl -O https://raw.githubusercontent.com/springeye/opentunnel-go/main/nginx-passthrough.conf
+#   # edit tunnel.example.com in nginx-passthrough.conf to YOUR domain
+#   docker compose -f docker-compose.passthrough.yml up -d
+#
+# The proxy routes purely by SNI and never terminates TLS for the
+# tunnel traffic — see the warning in docs/deploy.md, Path 2.
+
+services:
+  passthrough:
+    image: nginx:alpine
+    network_mode: host          # listens on the host's port 443 directly
+    volumes:
+      - ./nginx-passthrough.conf:/etc/nginx/nginx.conf:ro
+    restart: unless-stopped
