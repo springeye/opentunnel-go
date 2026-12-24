@@ -122,6 +122,45 @@ func (s *ServerCertificates) Ensure() error {
 	return nil
 }
 
+// RequestRenewal re-enqueues issuance for the API domain now,
+// ignoring the renewal window (the admin console's manual reissue,
+// the tunnel StartRenewalFor pattern). The stored certificate's
+// issued state is cleared — key and CSR are kept, so the reissued
+// certificate installs for the same CSR — and Ensure places one
+// server job. It is a no-op while a job is already pending and
+// before the first certificate exists (Ensure covers both). The old
+// certificate keeps serving until the job completes: Install runs
+// only in installed(), so a reissue never interrupts serving.
+func (s *ServerCertificates) RequestRenewal() (bool, error) {
+	ctx := context.Background()
+	stored, err := s.store.ServerCertificate(ctx, s.name)
+	if err != nil {
+		return false, err
+	}
+	if stored == nil || stored.Certificate == "" {
+		// Nothing issued yet: Ensure already requests issuance.
+		return false, s.Ensure()
+	}
+	jobKey := jobKeyPrefix + s.name
+	previous, _, err := s.store.GetMeta(ctx, jobKey)
+	if err != nil {
+		return false, err
+	}
+	if previous != "" {
+		if pending, err := s.store.JobPending(ctx, previous); err == nil && pending {
+			return false, nil // a server job is already in flight
+		}
+	}
+	if err := s.store.SaveServerCertificate(ctx, s.name, store.ServerCertificate{
+		PrivateKey: stored.PrivateKey,
+		CSR:        stored.CSR,
+	}, nowMS()); err != nil {
+		return false, err
+	}
+	slog.Info("manual reissue requested for the API domain", "domain", s.name)
+	return true, s.Ensure()
+}
+
 // installed stores the issued certificate and serves it at once, only
 // for the CSR the job carried (upstream installed).
 func (s *ServerCertificates) installed(job *store.Job, issued *cert.Issued) error {

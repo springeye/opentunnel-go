@@ -1,12 +1,16 @@
-// The settings page (M11): the server configuration's summary, with
-// the entry into the reconfiguration wizard (the manual certificate
-// reissue lands with its own commit). Admin-only (CapSettings). The
-// summary reads the effective configuration the console was built
-// with plus the stored server certificate.
+// The settings page (M11): the server configuration's summary, the
+// manual certificate reissue button and the entry into the
+// reconfiguration wizard. Admin-only (CapSettings). The summary reads
+// the effective configuration the console was built with plus the
+// stored server certificate; the reissue goes through
+// jobs.ServerCertificates.RequestRenewal and the reconfiguration
+// through the setup wizard's pages under /reconfigure (reconfigure.go).
 package admin
 
 import (
+	"log/slog"
 	"net/http"
+	"net/url"
 	"strings"
 )
 
@@ -58,8 +62,14 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 	rows = append(rows, settingsRow{Label: tr("set_config_file"), Value: configValue})
 
 	s.render(w, http.StatusOK, "settings.html", map[string]any{
-		"Layout": s.baseFor(r, tr("title_settings"), "/settings"),
-		"Rows":   rows,
+		"Layout":         s.baseFor(r, tr("title_settings"), "/settings"),
+		"Rows":           rows,
+		"CSRF":           s.session(r).csrf,
+		"CanReissue":     s.reissue != nil && s.issuer == "acme",
+		"ReissueOK":      r.URL.Query().Get("reissue") == "ok",
+		"ReissuePending": r.URL.Query().Get("reissue") == "pending",
+		"ReissueErr":     r.URL.Query().Get("reissue") == "err",
+		"ReissueRaw":     r.URL.Query().Get("raw"),
 	})
 }
 
@@ -69,4 +79,31 @@ func fmtExpiry(iso string) string {
 		return "-"
 	}
 	return fmtTime(iso)
+}
+
+// handleSettingsReissue is POST /settings/reissue: request an
+// immediate reissue of the API domain's certificate. The result lands
+// back on the page as a toast (ok) or an error alert with the cause.
+func (s *Server) handleSettingsReissue(w http.ResponseWriter, r *http.Request) {
+	const back = "/settings"
+	if s.reissue == nil || s.issuer != "acme" {
+		s.audit(r.Context(), slog.LevelWarn, "server cert reissue", s.actorName(r), s.domain, "failed", "err", "reissue requires an ACME issuer")
+		http.Redirect(w, r, back+"?reissue=err&raw="+url.QueryEscape("reissue requires an ACME issuer"), http.StatusSeeOther)
+		return
+	}
+	started, err := s.reissue()
+	if err != nil {
+		s.audit(r.Context(), slog.LevelWarn, "server cert reissue", s.actorName(r), s.domain, "failed", "err", err)
+		http.Redirect(w, r, back+"?reissue=err&raw="+url.QueryEscape(err.Error()), http.StatusSeeOther)
+		return
+	}
+	if !started {
+		// A server job is already in flight: not an error, but worth
+		// saying instead of a bare success.
+		s.audit(r.Context(), slog.LevelInfo, "server cert reissue", s.actorName(r), s.domain, "already pending")
+		http.Redirect(w, r, back+"?reissue=pending", http.StatusSeeOther)
+		return
+	}
+	s.audit(r.Context(), slog.LevelInfo, "server cert reissue", s.actorName(r), s.domain, "ok")
+	http.Redirect(w, r, back+"?reissue=ok", http.StatusSeeOther)
 }

@@ -17,7 +17,17 @@
   {{end}}
   </tbody>
 </table>
-<p><a class="button" href="/reconfigure">{{call $.Layout.Tr "reconfigure_btn"}}</a></p>
+<form method="post" action="/settings/reissue" data-reissue>
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  {{if .CanReissue}}
+  <button type="submit">{{call $.Layout.Tr "reissue_btn"}}</button>
+  {{else}}
+  <button type="submit" disabled>{{call $.Layout.Tr "reissue_btn"}}</button>
+  <p class="detail">{{call $.Layout.Tr "reissue_unavailable"}}</p>
+  {{end}}
+  <p class="detail">{{call $.Layout.Tr "reissue_note"}}</p>
+</form>
+<p><a class="button secondary" href="/reconfigure">{{call $.Layout.Tr "reconfigure_btn"}}</a></p>
 <p class="detail">{{call $.Layout.Tr "reconfigure_note"}}</p>
 {{template "foot" .}}
 {{end}}

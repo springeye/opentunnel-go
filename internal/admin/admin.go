@@ -53,7 +53,12 @@ type Options struct {
 	DNSProvider  string
 	ACMEEmail    string
 	ConfigLoaded bool
-	Restart      func()
+	// Reissue, when set, requests an immediate reissue of the API
+	// domain's certificate (jobs.ServerCertificates.RequestRenewal);
+	// nil under ISSUER=local or explicit certificate files, where
+	// there is nothing to reissue through the jobs.
+	Reissue func() (bool, error)
+	Restart func()
 }
 
 // Server is the admin console.
@@ -96,6 +101,7 @@ func New(opts Options) (*Server, error) {
 		dnsProvider:  opts.DNSProvider,
 		acmeEmail:    opts.ACMEEmail,
 		configLoaded: opts.ConfigLoaded,
+		reissue:      opts.Reissue,
 		restart:      opts.Restart,
 		tmpl:         tmpl,
 		sessions:     make(map[string]*adminSession),
@@ -126,8 +132,24 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /setup/status", s.handleSetupStatus)
 	mux.HandleFunc("GET /setup/status/json", s.handleSetupStatusJSON)
 	mux.HandleFunc("GET /setup/status/logs", s.handleSetupStatusLogs)
-	// Settings (M11): the configuration summary page; admin only.
+	// Reconfiguration wizard (M11): admin only, reusing the setup
+	// wizard's templates and the same status endpoints.
+	mux.Handle("GET /reconfigure", s.auth(CapSettings, http.HandlerFunc(s.handleReconfigureStart)))
+	mux.Handle("GET /reconfigure/domain", s.auth(CapSettings, http.HandlerFunc(s.handleSetupDomain)))
+	mux.Handle("POST /reconfigure/domain", s.auth(CapSettings, http.HandlerFunc(s.handleSetupDomainPost)))
+	mux.Handle("GET /reconfigure/dns", s.auth(CapSettings, http.HandlerFunc(s.handleSetupDNS)))
+	mux.Handle("POST /reconfigure/dns", s.auth(CapSettings, http.HandlerFunc(s.handleSetupDNSPost)))
+	mux.Handle("GET /reconfigure/email", s.auth(CapSettings, http.HandlerFunc(s.handleSetupEmail)))
+	mux.Handle("POST /reconfigure/email", s.auth(CapSettings, http.HandlerFunc(s.handleSetupEmailPost)))
+	mux.Handle("GET /reconfigure/confirm", s.auth(CapSettings, http.HandlerFunc(s.handleSetupConfirm)))
+	mux.Handle("POST /reconfigure/apply", s.auth(CapSettings, http.HandlerFunc(s.handleSetupApply)))
+	mux.HandleFunc("GET /reconfigure/status", s.handleSetupStatus)
+	mux.HandleFunc("GET /reconfigure/status/json", s.handleSetupStatusJSON)
+	mux.HandleFunc("GET /reconfigure/status/logs", s.handleSetupStatusLogs)
+	// Settings (M11): the config summary, the manual certificate
+	// reissue and the reconfiguration entry; admin only.
 	mux.Handle("GET /settings", s.auth(CapSettings, http.HandlerFunc(s.handleSettings)))
+	mux.Handle("POST /settings/reissue", s.auth(CapSettings, http.HandlerFunc(s.handleSettingsReissue)))
 	// User management (M9): admin only.
 	mux.Handle("GET /users", s.auth(CapUsersManage, http.HandlerFunc(s.handleUsers)))
 	mux.Handle("POST /users/new", s.auth(CapUsersManage, http.HandlerFunc(s.handleUserCreate)))

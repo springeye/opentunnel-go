@@ -184,6 +184,9 @@ func run() error {
 	// same issuance jobs; the local path needs no persistence, since
 	// clients trust the CA file).
 	serverCert := &cert.ServerCertificate{}
+	// Hoisted for the admin console's reissue hook (M11): nil unless
+	// the API domain's certificate goes through the issuance jobs.
+	var serverCerts *jobs.ServerCertificates
 	tlsConfig := &tls.Config{
 		MinVersion:     tls.VersionTLS12,
 		GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return serverCert.Certificate(), nil },
@@ -197,7 +200,7 @@ func run() error {
 	case cfg.Issuer == "acme":
 		// The API domain's certificate goes through the same jobs,
 		// renewed 30 days before expiry (upstream ServerCertificates).
-		serverCerts := jobs.NewServerCertificates(st, cfg.Domain, serverCert)
+		serverCerts = jobs.NewServerCertificates(st, cfg.Domain, serverCert)
 		runner.SetServerCertificates(serverCerts)
 		go serverCerts.Run(ctx)
 	default:
@@ -263,6 +266,12 @@ func run() error {
 			DNSProvider:  cfg.DNSProvider,
 			ACMEEmail:    cfg.ACMEEmail,
 			ConfigLoaded: cfg.LoadedFromFile,
+			Reissue: func() (bool, error) {
+				if serverCerts == nil {
+					return false, errors.New("reissue requires ISSUER=acme")
+				}
+				return serverCerts.RequestRenewal()
+			},
 			Restart: func() {
 				select {
 				case restartCh <- struct{}{}:
