@@ -160,13 +160,14 @@ CLOUDFLARE_API_TOKEN=your-token \
 ./opentunnel-server
 ```
 
-The web setup wizard has the same option — a checkbox on the email
-step ("use the Let's Encrypt test environment") that writes
-`acme_url` into `data/config.json`; the setup status page and the
-console badge the state as staging while it applies. Switching
-between staging and production means rewriting the configuration
-(the wizard re-applies it) and re-issuing: an account and certificates
-from one directory are not valid in the other.
+The web wizard has the same option as a preset on the email & CA
+step ("Let's Encrypt (staging — test)") that writes `acme_url` into
+`data/config.json`; the setup status page and the console badge the
+state as staging while it applies. Switching between staging and
+production — or to another CA entirely (ZeroSSL, custom) via the same
+dropdown or the reconfiguration wizard — means rewriting the
+configuration and re-issuing: an account and certificates from one
+directory are not valid in the other.
 
 ### CSR requirements
 
@@ -197,8 +198,9 @@ win when both are set. The setup wizard additionally writes
 **Priority** (highest first): explicitly set CLI flags > explicitly set
 environment variables > non-empty values in the config file > built-in
 defaults. The config file holds only the items the wizard collects
-(domain, issuer, ACME email, DNS provider and its credentials, admin
-listen address); it is mode 0600 because it holds DNS credentials.
+(domain, issuer, ACME email, DNS provider and its credentials, the
+ACME directory/EAB fields, admin listen address); it is mode 0600
+because it holds DNS credentials.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
@@ -314,6 +316,53 @@ Actions the current role cannot perform are not rendered at all.
 Write operations answer with a toast (green success, red failure with
 the reason) and busy buttons show a spinner; the jobs page refreshes
 itself while issuance jobs are pending.
+
+### Settings, reissue and reconfiguration (M11)
+
+The **Settings** page (`/settings`, admin only — operator and viewer
+never see the nav item or the page) shows the effective configuration:
+the public domain, the issuer mode, the certificate authority
+(production/staging badge), the DNS provider, the stored server
+certificate with its expiry, and whether `config.json` was applied at
+startup. It offers two actions:
+
+- **Reissue the certificate now** — orders a fresh certificate for
+  the API domain through the job queue (`POST /settings/reissue`,
+  audited). The current certificate keeps serving until the new one
+  is installed at job completion, so a reissue never interrupts
+  service. Needs `ISSUER=acme` (the local test CA and explicit
+  certificate files have nothing to reissue); starting twice while a
+  job is already in flight answers "already pending".
+- **Reconfigure the server** — the same four-step wizard as the
+  first-run setup, under `/reconfigure`, prefilled with the current
+  `config.json` values. Credential fields are never echoed back:
+  configured ones show "already configured — leave empty to keep",
+  and an empty submit keeps the stored value. Apply rewrites the
+  config file (anything the wizard does not collect, like
+  `admin_listen`, survives), audits the change, restarts the server,
+  and the progress page — admin-gated this time, sign in again after
+  the restart and you land right back on it — follows the same
+  saved → restarting → issuing → ready/failed states.
+
+The certificate-authority step replaces the old staging checkbox with
+a **CA preset dropdown**:
+
+| Preset | Writes |
+| --- | --- |
+| Let's Encrypt (production) — default | clears `acme_url` / EAB |
+| Let's Encrypt (staging — test) | `acme_url` = the LE staging directory |
+| ZeroSSL | `acme_url` = ZeroSSL's ACME directory, requires **EAB Key ID** + **EAB HMAC key** (generate them in the ZeroSSL console under Dashboard → Developers → ACME) |
+| Custom | your own `acme_url` (https://), EAB optional |
+
+Switching CAs re-registers the ACME account with the new directory on
+restart (ACME accounts are per directory; the account key is reused,
+registration is never skipped). Existing certificates stay valid but
+renewals then go through the new CA.
+
+Changing the **domain** is the one-way door the wizard warns about on
+the review page: tunnels live under `<random>.<domain>`, so a new
+domain invalidates every existing tunnel hostname and its DNS records
+— clients must create new tunnels afterwards.
 
 ### Managing accounts
 

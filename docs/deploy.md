@@ -25,14 +25,45 @@ Apply writes `data/config.json` and the server restarts itself; the
 `/setup/status` page shows the certificate being issued and, once
 ready, its expiry.
 
-**Testing tip:** tick "use the Let's Encrypt test environment" on the
-email step to issue against the Let's Encrypt **staging** directory —
+**Testing tip:** pick "Let's Encrypt (staging — test)" on the email &
+CA step to issue against the Let's Encrypt **staging** directory —
 its rate limits are generous, so retrying a flaky DNS setup is
 painless, but the certificates are not trusted by browsers. Switching
 to production afterwards means re-applying the configuration (the
 wizard rewrites `data/config.json`) and re-issuing the certificates.
 While staging applies, the status page badges it as a test
 environment.
+
+### Changing the configuration later (M11)
+
+Everything the wizard collects can be changed afterwards from the
+console: sign in as an **admin**, open **Settings** (`/settings`) and
+use **Reconfigure the server**. The wizard comes prefilled with the
+current values; credential fields stay empty ("already configured —
+leave empty to keep") so secrets never echo back, and empty submits
+keep the stored values. Apply rewrites `data/config.json`, audits the
+change and restarts the server; after signing in again you land on
+the progress page (saved → restarting → issuing → ready/failed).
+
+The email & CA step doubles as the **certificate-authority switch**:
+the preset dropdown covers Let's Encrypt production and staging,
+**ZeroSSL** (paste the EAB Key ID and HMAC key from the ZeroSSL
+console, Dashboard → Developers → ACME; the directory URL is set
+automatically) and any custom ACME directory. Switching CAs
+re-registers the ACME account with the new directory on restart;
+existing certificates stay valid, renewals go through the new CA.
+
+**Changing the domain** invalidates every existing tunnel hostname —
+tunnels live under `<random>.<domain>`, so the old hostnames and
+their DNS records stop applying. Existing tunnels keep their records,
+but clients must create new tunnels under the new domain. The review
+page repeats this warning before you apply.
+
+**Reissuing the server certificate**: Settings also has a manual
+**Reissue the certificate now** button (`ISSUER=acme` only) — useful
+after a CA switch or a revoked certificate. It orders through the job
+queue and never interrupts serving: the old certificate stays live
+until the new one is installed.
 
 ### With environment variables (the classic path)
 
