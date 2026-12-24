@@ -159,6 +159,7 @@ tests execute there too.
 | M5        | End-to-end smoke with official CLI in container + full English README | done |
 | M6        | Standard ACME issuance (RFC 8555): client, DNS providers, durable jobs, Pebble end-to-end tests | done |
 | M7        | Web admin console: auth, dashboard, tunnel operations, jobs, export, log ring, live monitor; backlog from pending jobs | done |
+| M8        | Built-in DNS providers (DNSPod, Aliyun, Route53, Huawei) for ACME DNS-01, sharing the existing exec/challtestsrv ones | done |
 
 ## Commits
 
