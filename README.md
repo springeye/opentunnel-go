@@ -115,7 +115,8 @@ DNS_HOOK=/usr/local/bin/dns-hook \
 - DNS providers (`DNS_PROVIDER`): `cloudflare` (the zone's REST API —
   **LIVE-UNTESTED**: written against the upstream provider line by
   line, but no real credentials were available to exercise it),
-  `dnspod` (DNSPod's traditional API, token ID + key — **LIVE-UNTESTED**),
+  `dnspod` (DNSPod's traditional API, token ID + key — **verified
+  with real credentials**, Let's Encrypt production, 2026-12),
   `aliyun` (Aliyun DNS, an AccessKey pair — **LIVE-UNTESTED**),
   `route53` (AWS Route 53, an AccessKey pair + hosted zone ID —
   **LIVE-UNTESTED**),
@@ -142,6 +143,26 @@ DNS_HOOK=/usr/local/bin/dns-hook \
   renewed like a tunnel's; `TLS_CERT_FILE`/`TLS_KEY_FILE` still win.
 - `ISSUER=local` keeps signing everything with the insecure local
   test CA — for development and the end-to-end smoke test only.
+
+### CSR requirements
+
+A certificate bind's CSR must satisfy the provisioning-key rules of
+the protocol (see upstream `docs/protocol.md`):
+
+- The key must be **ECDSA P-256**, signed with **ECDSA-SHA256**.
+  Ed25519 and RSA keys are rejected.
+- The name must be `<tunnel-id>.<domain>` or its wildcard
+  `*.<tunnel-id>.<domain>`. Custom tunnel names are not supported —
+  the server assigns a random hostname at tunnel creation, and the
+  CSR's name must match it.
+
+Generate a matching key and CSR:
+
+```sh
+openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 \
+  -nodes -keyout tunnel-key.pem -out tunnel.csr \
+  -subj "/CN=<tunnel-id>.<domain>"
+```
 
 ## Configuration
 
@@ -178,7 +199,7 @@ win when both are set.
 | `ACME_CA_BUNDLE` | unset | Extra PEM roots for the ACME server's endpoint (Pebble) |
 | `ACME_DNS_PROPAGATION_TIMEOUT_MS` | `10000` | Wait for public resolvers to see the TXT records; `0` skips |
 | `ACME_POLL_INTERVAL_MS` | `5000` | Pause between authorization/order polls |
-| `DNS_PROVIDER` | `cloudflare` | `cloudflare`, `dnspod`, `aliyun`, `route53`, `huawei` (all four cloud providers LIVE-UNTESTED), `exec` (a hook executable), or `challtestsrv` (Pebble's test DNS) |
+| `DNS_PROVIDER` | `cloudflare` | `cloudflare`, `dnspod` (verified with real credentials), `aliyun`, `route53`, `huawei` (those four LIVE-UNTESTED), `exec` (a hook executable), or `challtestsrv` (Pebble's test DNS) |
 | `DNS_HOOK` | unset | With `exec`: executable run as `<hook> create|delete <name> <value>` |
 | `CHALLTESTSRV_URL` | unset | With `challtestsrv`: pebble-challtestsrv management URL |
 | `CLOUDFLARE_ZONE_ID` / `CLOUDFLARE_API_TOKEN` | unset | Required with the Cloudflare provider |

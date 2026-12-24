@@ -131,7 +131,8 @@ polls), `DNS_PROVIDER` (`cloudflare` | `dnspod` | `aliyun` | `route53`
 `cloudflare`; the Cloudflare provider is LIVE-UNTESTED — no real
 credentials were available, see README),
 `DNSPOD_ID` + `DNSPOD_KEY` (required with `dnspod`: a DNSPod token's
-ID and key; LIVE-UNTESTED, see README),
+ID and key; verified with real credentials, Let's Encrypt
+production, 2026-12),
 `ALIYUN_ACCESS_KEY_ID` + `ALIYUN_ACCESS_KEY_SECRET` (required with
 `aliyun`: an AccessKey pair; LIVE-UNTESTED, see README),
 `AWS_ACCESS_KEY_ID` + `AWS_SECRET_ACCESS_KEY` (+ optional

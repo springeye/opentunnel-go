@@ -50,9 +50,24 @@ table). Where the credentials come from, in one line each:
   credentials.
 
 All four built-in cloud providers (`cloudflare`, `dnspod`, `aliyun`,
-`route53`, `huawei`) are **LIVE-UNTESTED**: implemented and covered by
-API-mock unit tests, but never exercised with real credentials —
-verify with a throwaway zone before relying on them in production.
+`route53`, `huawei`) were **LIVE-UNTESTED** at launch: implemented and
+covered by API-mock unit tests, never exercised with real credentials.
+`dnspod` has since been **verified with real credentials** (Let's
+Encrypt production, 2026-12, both the API-domain and tunnel certificate
+paths). The rest (`cloudflare`, `aliyun`, `route53`, `huawei`) remain
+untested with real credentials — verify with a throwaway zone before
+relying on them in production.
+
+### DNS-01 troubleshooting
+
+- If the logs show `DNS challenge records were not visible before the
+  propagation timeout`, the `ACME_DNS_PROPAGATION_TIMEOUT_MS` window
+  (default 10 s) was too short for your provider — some DNS providers,
+  especially in mainland China, can take noticeably longer for new TXT
+  records to become visible to public resolvers. Raise it to
+  30000–60000. Note the WARN is not necessarily fatal: the challenge
+  can still pass if the CA's own validation sees the record, but the
+  server logs it because its pre-check timed out.
 
 ## Rate limiting and topology: two modes
 
