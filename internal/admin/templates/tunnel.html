@@ -14,11 +14,13 @@
     </table>
 
     <h2>{{call $.Layout.Tr "sec_certificate"}}</h2>
+    {{if .T.Job}}{{template "job_detail_row" .T.Job}}{{end}}
     {{if .T.CertID}}
     <table class="kv">
       <tr><th>{{call $.Layout.Tr "kv_cert_id"}}</th><td><code>{{.T.CertID}}</code></td></tr>
       <tr><th>{{call $.Layout.Tr "th_state"}}</th><td><span class="badge state-{{.T.CertState}}">{{call $.Layout.Tr (print "cert_state_" .T.CertState)}}</span></td></tr>
-      {{if .T.CertExpiry}}<tr><th>{{call $.Layout.Tr "kv_expires"}}</th><td>{{.T.CertExpiry}}</td></tr>{{end}}
+      {{if .T.Job}}<tr><th>{{call $.Layout.Tr "sum_directory"}}</th><td><span class="badge ca-{{.T.Job.Badge}}">{{.T.Job.BadgeText}}</span> <code>{{.T.Job.Directory}}</code></td></tr>{{end}}
+      {{if .T.CertExpiry}}<tr><th>{{call $.Layout.Tr "kv_expires"}}</th><td><span class="rel" data-ms="{{.T.CertExpiryMS}}" data-exact="{{.T.CertExpiry}}">{{.T.CertExpiry}}</span> ({{.T.CertExpiry}})</td></tr>{{end}}
       {{if .T.ChainSummary}}<tr><th>{{call $.Layout.Tr "kv_chain"}}</th><td>{{.T.ChainSummary}}</td></tr>{{end}}
       {{if .T.CertFailed}}<tr><th>{{call $.Layout.Tr "kv_failure"}}</th><td class="error">{{.T.CertFailed}}</td></tr>{{end}}
     </table>
