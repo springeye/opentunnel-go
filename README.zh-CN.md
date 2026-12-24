@@ -51,6 +51,8 @@ ACME 签发（`ISSUER=acme`，RFC 8555 + DNS-01）——见
 
 ## 快速开始
 
+**TL;DR：三条命令加一个浏览器向导即可跑起来 —— 见[部署指南](docs/deploy.zh-CN.md)。**
+
 ```sh
 docker compose up -d server
 curl http://localhost:8080/health

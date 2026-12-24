@@ -58,6 +58,8 @@ still awaits verification with real credentials.
 
 ## Quick start
 
+**TL;DR: three commands and a browser wizard — see the [Deployment guide](docs/deploy.md).**
+
 ```sh
 docker compose up -d server
 curl http://localhost:8080/health

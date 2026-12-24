@@ -65,31 +65,30 @@ exclude_docs: |
 theme:
   name: material
   features:
-    - content.code.copy
+    - navigation.instant
+    - navigation.top
     - navigation.sections
+    - content.code.copy
 
-# zh-CN counterparts are listed alongside their English pages (no
-# separate language section): each page links to the other language at
-# the top.
+# zh-CN counterparts are NOT listed in the nav: the English pages are the
+# navigation; each zh page is still built (direct URL works) and links to
+# its English twin — and vice versa — at the top of the page. The zh
+# files are excluded from the orphan-page warnings via not_in_nav.
+not_in_nav: |
+  "*.zh-CN.md"
+  "README.zh-CN.md"
+
 nav:
   - Home:
       - README.md
   - Guides:
       - docs/deploy.md
-      - docs/deploy.zh-CN.md
       - docs/configuration.md
-      - docs/configuration.zh-CN.md
       - docs/acme.md
-      - docs/acme.zh-CN.md
       - docs/admin-console.md
-      - docs/admin-console.zh-CN.md
   - Community:
       - CHANGELOG.md
-      - CHANGELOG.zh-CN.md
       - CONTRIBUTING.md
-      - CONTRIBUTING.zh-CN.md
       - SECURITY.md
-      - SECURITY.zh-CN.md
       - CODE_OF_CONDUCT.md
-      - CODE_OF_CONDUCT.zh-CN.md
       - LICENSE
