@@ -230,3 +230,17 @@ canvas#chart { background: var(--panel); border: 1px solid var(--line);
   .sidebar-foot a { margin-top: 0; }
   main { padding: 16px; }
 }
+
+/* M12: jobs rows — expandable detail and CA badges. */
+tr.job-row { cursor: pointer; }
+tr.job-row td.expander { text-align: center; color: #8b96ad; }
+tr.job-detail { display: none; }
+tr.job-detail.open { display: table-row; }
+tr.job-detail > td { background: rgba(127, 127, 127, 0.06); }
+tr.job-detail .kv { margin: 0.4rem 0; }
+tr.job-detail td pre.raw { white-space: pre-wrap; word-break: break-word; margin: 0; }
+.badge.ca-production { border-color: #38c172; color: #38c172; }
+.badge.ca-staging { border-color: #e0a800; color: #e0a800; }
+.badge.ca-zerossl { border-color: #c069ff; color: #c069ff; }
+.badge.ca-custom { border-color: #4da3ff; color: #4da3ff; }
+.badge.ca-unknown { border-color: #8b96ad; color: #8b96ad; }

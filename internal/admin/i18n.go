@@ -146,6 +146,16 @@ var enCatalog = catalog{
 	"em_server":        "server",
 	"empty_jobs":       "No jobs recorded.",
 
+	// Jobs enrichment (M12).
+	"th_domain":          "Domain",
+	"jobs_hint":          "The list refreshes itself every few seconds; click a row to expand its full details.",
+	"kv_last_attempt":    "Last attempt",
+	"job_ca_production":  "LE production",
+	"job_ca_staging":     "LE staging (test)",
+	"job_ca_zerossl":     "ZeroSSL",
+	"job_ca_custom":      "custom CA",
+	"job_ca_unknown":     "unknown CA",
+
 	// Logs.
 	"title_logs":  "Logs",
 	"logs_sub":    "(in-memory ring, newest last)",
@@ -453,6 +463,16 @@ var zhCatalog = catalog{
 	"em_server":        "服务器",
 	"empty_jobs":       "暂无任务记录。",
 
+	// 证书任务增强（M12）。
+	"th_domain":          "域名",
+	"jobs_hint":          "任务列表每几秒自动刷新；点击行可展开完整详情。",
+	"kv_last_attempt":    "上次尝试",
+	"job_ca_production":  "LE 生产环境",
+	"job_ca_staging":     "LE 测试环境（staging）",
+	"job_ca_zerossl":     "ZeroSSL",
+	"job_ca_custom":      "自定义 CA",
+	"job_ca_unknown":     "CA 未知",
+
 	"title_logs":  "日志",
 	"logs_sub":    "（内存环形缓冲，最新在后）",
 	"level_label": "级别：",
@@ -639,6 +659,7 @@ var jsKeys = []string{
 	"phase_saved", "phase_restarting", "phase_issuing", "phase_ready",
 	"phase_failed", "th_last_error", "expiry_on", "retry",
 	"failed_restart_hint", "next_retry_n", "badge_staging", "js_reissue_ok", "js_reissue_forced",
+	"js_rel_now", "js_rel_ago", "js_rel_in", "js_rel_s", "js_rel_m", "js_rel_h", "js_rel_d",
 }
 
 // extraJsEn / extraJsZh are the JS-only strings (not needed
@@ -659,6 +680,13 @@ var (
 		"js_reissue_forced":      "Forced retry started — the waiting job runs now.",
 		"next_retry_n":           "next attempt in %s",
 		"retry":                  "Retry",
+		"js_rel_now":             "just now",
+		"js_rel_ago":             "%s ago",
+		"js_rel_in":              "in %s",
+		"js_rel_s":               "%ss",
+		"js_rel_m":               "%sm",
+		"js_rel_h":               "%sh",
+		"js_rel_d":               "%sd",
 	}
 	extraJsZh = catalog{
 		"js_copy":                "复制",
@@ -674,6 +702,13 @@ var (
 		"js_reissue_forced":      "已强制立即重试——等待中的任务马上执行。",
 		"next_retry_n":           "%s后重试",
 		"retry":                  "重试",
+		"js_rel_now":             "刚刚",
+		"js_rel_ago":             "%s前",
+		"js_rel_in":              "%s后",
+		"js_rel_s":               "%s秒",
+		"js_rel_m":               "%s分钟",
+		"js_rel_h":               "%s小时",
+		"js_rel_d":               "%s天",
 	}
 )
 

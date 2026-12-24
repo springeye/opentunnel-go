@@ -10,8 +10,9 @@
     {{else}}<div class="num">{{.Pending}}/{{.Limit}}</div><div class="label">{{call $.Layout.Tr "pending_vs_limit"}}{{if .Backlogged}} <strong class="error">{{call $.Layout.Tr "backlogged"}}</strong>{{end}}</div>{{end}}
   </div>
 </div>
-<table class="list" id="jobs-table" {{if .Active}}data-autorefresh="3000"{{end}}>
-  <thead><tr><th>{{call $.Layout.Tr "th_cert"}}</th><th>{{call $.Layout.Tr "th_tunnel"}}</th><th>{{call $.Layout.Tr "th_kind"}}</th><th>{{call $.Layout.Tr "th_status"}}</th><th>{{call $.Layout.Tr "th_attempts"}}</th><th>{{call $.Layout.Tr "th_next_run"}}</th><th>{{call $.Layout.Tr "th_lease"}}</th><th>{{call $.Layout.Tr "th_last_error"}}</th><th>{{call $.Layout.Tr "th_created"}}</th></tr></thead>
+<p class="empty">{{call $.Layout.Tr "jobs_hint"}}</p>
+<table class="list" id="jobs-table" data-autorefresh="3000">
+  <thead><tr><th>{{call $.Layout.Tr "th_domain"}}</th><th>{{call $.Layout.Tr "th_kind"}}</th><th>{{call $.Layout.Tr "th_status"}}</th><th>{{call $.Layout.Tr "th_attempts"}}</th><th>{{call $.Layout.Tr "th_created"}}</th><th>{{call $.Layout.Tr "th_lease"}}</th><th></th></tr></thead>
   <tbody>
   {{template "jobs_rows_body" .}}
   </tbody>
@@ -21,20 +22,43 @@
 
 {{define "jobs_rows_body"}}
   {{range .Rows}}
-    <tr>
-      <td><code>{{.CertificateID}}</code></td>
-      <td>{{if .TunnelID}}<a href="/tunnel/{{.TunnelID}}">{{.TunnelID}}</a>{{else}}<em>{{call $.Layout.Tr "em_server"}}</em>{{end}}</td>
+    <tr class="job-row" data-cert="{{.CertificateID}}">
+      <td>{{if .TunnelID}}<a href="/tunnel/{{.TunnelID}}">{{.Domain}}</a>{{else}}{{.Domain}}{{end}}</td>
       <td>{{if eq .Kind "server"}}<span class="badge">{{call $.Layout.Tr "em_server"}}</span>{{else}}{{.Kind}}{{end}}</td>
-      <td><span class="badge state-{{.Status}}">{{call $.Layout.Tr (print "job_status_" .Status)}}</span></td>
+      <td><span class="badge state-{{.Status}}">{{.StatusText}}</span>
+        <span class="badge ca-{{.Badge}}">{{.BadgeText}}</span>
+        {{if .ExpiryMS}}<span class="badge dim">{{call $.Layout.Tr "kv_expires"}} <span class="rel" data-ms="{{.ExpiryMS}}" data-exact="{{.Expiry}}">{{.Expiry}}</span></span>{{end}}
+        {{if and (eq .Status "pending") .RunAtMS}}<span class="rel dim" data-ms="{{.RunAtMS}}" data-exact="{{.RunAt}}">{{.RunAt}}</span>{{end}}
+      </td>
       <td>{{.Attempts}}</td>
-      <td>{{.RunAt}}</td>
+      <td><span class="rel" data-ms="{{.CreatedAtMS}}" data-exact="{{.CreatedAt}}">{{.CreatedAt}}</span></td>
       <td>{{.Lease}}</td>
-      <td class="error">{{.LastError}}</td>
-      <td>{{.CreatedAt}}</td>
+      <td class="expander">▸</td>
     </tr>
+    {{template "job_detail_row" .}}
   {{else}}
-    <tr><td colspan="9" class="empty">{{call $.Layout.Tr "empty_jobs"}}</td></tr>
+    <tr><td colspan="7" class="empty">{{call $.Layout.Tr "empty_jobs"}}</td></tr>
   {{end}}
 {{end}}
 
 {{define "jobs_rows.html"}}{{template "jobs_rows_body" .}}{{end}}
+
+{{define "job_detail_row"}}
+    <tr class="job-detail{{if .Open}} open{{end}}" data-cert-for="{{.CertificateID}}">
+      <td colspan="7">
+        <table class="kv">
+          <tr><th>{{.LCert}}</th><td><code>{{.CertificateID}}</code></td></tr>
+          <tr><th>{{.LTunnel}}</th><td>{{if .TunnelID}}<a href="/tunnel/{{.TunnelID}}"><code>{{.TunnelID}}</code></a>{{else}}<em>{{.LServer}}</em>{{end}}</td></tr>
+          <tr><th>{{.LDomain}}</th><td>{{range .Identifiers}}<code>{{.}}</code> {{end}}</td></tr>
+          <tr><th>{{.LDirectory}}</th><td><span class="badge ca-{{.Badge}}">{{.BadgeText}}</span> <code>{{.Directory}}</code></td></tr>
+          {{if .ExpiryMS}}<tr><th>{{.LExpires}}</th><td><span class="rel" data-ms="{{.ExpiryMS}}" data-exact="{{.Expiry}}">{{.Expiry}}</span> ({{.Expiry}})</td></tr>{{end}}
+          <tr><th>{{.LCreated}}</th><td><span class="rel" data-ms="{{.CreatedAtMS}}" data-exact="{{.CreatedAt}}">{{.CreatedAt}}</span> ({{.CreatedAt}})</td></tr>
+          {{if .UpdatedAtMS}}<tr><th>{{.LLastAttempt}}</th><td>{{.UpdatedAt}}</td></tr>{{end}}
+          {{if and (eq .Status "pending") .RunAtMS}}<tr><th>{{.LNextRun}}</th><td><span class="rel" data-ms="{{.RunAtMS}}" data-exact="{{.RunAt}}">{{.RunAt}}</span> ({{.RunAt}})</td></tr>{{end}}
+          <tr><th>{{.LAttempts}}</th><td>{{.Attempts}}</td></tr>
+          {{if and .Lease (ne .Lease "-")}}<tr><th>{{.LLease}}</th><td>{{.Lease}}</td></tr>{{end}}
+          {{if .LastError}}<tr><th>{{.LLastError}}</th><td class="error"><pre class="raw">{{.LastError}}</pre></td></tr>{{end}}
+        </table>
+      </td>
+    </tr>
+{{end}}

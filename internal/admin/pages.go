@@ -11,9 +11,11 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/springeye/opentunnel-go/internal/metrics"
 	"github.com/springeye/opentunnel-go/internal/service"
+	"github.com/springeye/opentunnel-go/internal/store"
 	"github.com/springeye/opentunnel-go/internal/tunnel"
 )
 
@@ -45,6 +47,43 @@ func badgeFor(rec *tunnel.StoredTunnel) certBadge {
 		}
 	}
 	return b
+}
+
+// caBadge classifies a job's recorded ACME directory URL into the
+// badge the jobs page and the tunnel detail show (M12): staging URLs,
+// ZeroSSL, Let's Encrypt production, anything else "custom", and an
+// empty directory (pre-M12 rows, or the local CA) "unknown".
+func caBadge(directory string) string {
+	if directory == "" {
+		return "unknown"
+	}
+	d := strings.ToLower(directory)
+	switch {
+	case strings.Contains(d, "acme-staging"):
+		return "staging"
+	case strings.Contains(d, "zerossl"):
+		return "zerossl"
+	case strings.Contains(d, "letsencrypt"):
+		return "production"
+	default:
+		return "custom"
+	}
+}
+
+// msOf parses a record timestamp (the certificate expiry's
+// "2006-01-02T15:04:05.000Z" form, RFC3339 as a fallback) to Unix ms;
+// 0 when it does not parse.
+func msOf(v string) int64 {
+	if v == "" {
+		return 0
+	}
+	if t, err := time.Parse("2006-01-02T15:04:05.000Z", v); err == nil {
+		return t.UnixMilli()
+	}
+	if t, err := time.Parse(time.RFC3339, v); err == nil {
+		return t.UnixMilli()
+	}
+	return 0
 }
 
 // dashboardRow is one table row of the dashboard.
@@ -130,6 +169,7 @@ type tunnelView struct {
 	CertID        string
 	CertState     string
 	CertExpiry    string
+	CertExpiryMS  int64
 	CertFailed    string
 	ChainSummary  string
 	Identifiers   []string
@@ -139,6 +179,11 @@ type tunnelView struct {
 	Raw           string
 	Online        bool
 	RenewDisabled bool
+	// Job is the tunnel's most relevant certificate job (M12): the
+	// pending one while issuance is in flight, otherwise the newest —
+	// the source of the certificate block's CA badge and the failure
+	// detail. Nil when the tunnel has no jobs (the local CA).
+	Job *jobsRow
 }
 
 func formatBytes(n int64) string {
@@ -177,6 +222,7 @@ func (s *Server) loadTunnelView(r *http.Request, id string) (*tunnelView, error)
 		view.CertState = st.Type
 		if st.Type == tunnel.CertStateReady {
 			view.CertExpiry = fmtTime(st.Expiry)
+			view.CertExpiryMS = msOf(st.Expiry)
 			view.ChainSummary = chainSummary(st.Certificate + st.Chain)
 		}
 		if st.Type == tunnel.CertStateFailed {
@@ -210,6 +256,24 @@ func (s *Server) loadTunnelView(r *http.Request, id string) (*tunnelView, error)
 				Out: formatBytes(c.Out),
 			})
 		}
+	}
+	// The certificate block's job line (M12): the pending job while
+	// issuance is in flight, else the newest one. Expiry mapping: the
+	// tunnel's own ready certificate, matched by ID.
+	expiries := map[string]int64{}
+	if rec.Certificate != nil && view.CertExpiryMS > 0 {
+		expiries[rec.Certificate.ID] = view.CertExpiryMS
+	}
+	if jobs, err := s.store.JobsForTunnel(r.Context(), rec.ID, 5); err == nil && len(jobs) > 0 {
+		pick := 0
+		for i, j := range jobs {
+			if j.Status == "pending" {
+				pick = i
+				break
+			}
+		}
+		view.Job = &s.jobRowViews(r, jobs[pick:pick+1], expiries)[0]
+		view.Job.Open = true // the detail block shows expanded here
 	}
 	return view, nil
 }
@@ -355,22 +419,113 @@ func (s *Server) handleJobsRows(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// jobsRow is one row of the jobs page.
+// jobsRow is one row of the jobs page (M12): the display strings are
+// pre-computed server-side in the viewer's language, the *MS fields
+// feed the front end's relative-time spans, and the expanded detail
+// is the same template define the tunnel detail reuses.
 type jobsRow struct {
 	CertificateID string
 	TunnelID      string
 	Kind          string
+	Domain        string // first column: the CSR identifiers, or the API domain
 	Status        string
+	StatusText    string
+	Badge         string // CA badge key: production | staging | zerossl | custom | unknown
+	BadgeText     string
 	Attempts      int
+	RunAtMS       int64
 	RunAt         string
+	CreatedAtMS   int64
+	CreatedAt     string
+	UpdatedAtMS   int64
+	UpdatedAt     string
 	Lease         string
 	LastError     string
-	CreatedAt     string
+	ExpiryMS      int64 // the issued certificate's expiry, when it is still current
+	Expiry        string
+	Directory     string
+	Identifiers   []string
+	// Open pre-expands the detail block (the tunnel detail page shows
+	// it always; the jobs page's rows start collapsed).
+	Open bool
+	// Pre-translated labels for the detail block, so the shared
+	// template define needs no layout context (the tunnel detail page
+	// passes just the row).
+	LCert, LTunnel, LDomain, LDirectory, LExpires, LCreated,
+	LLastAttempt, LNextRun, LAttempts, LLease, LLastError, LServer string
 }
 
 // jobsCounts is the jobs page's summary numbers.
 type jobsCounts struct {
 	pending, done, failed, abandoned, limit int64
+}
+
+// jobRowViews renders store job rows into the page's display rows.
+// expiries maps certificate IDs to expiry Unix-ms (tunnel records);
+// the server job's expiry is read from the server certificate store
+// on demand.
+func (s *Server) jobRowViews(r *http.Request, rows []store.JobRow, expiries map[string]int64) []jobsRow {
+	var serverExpiry string
+	var serverRead bool
+	out := make([]jobsRow, 0, len(rows))
+	for _, j := range rows {
+		lease := "-"
+		if j.LeaseOwner != "" {
+			lease = j.LeaseOwner + " until " + fmtMS(j.LeaseUntilMS)
+		}
+		row := jobsRow{
+			CertificateID: j.CertificateID,
+			TunnelID:      j.TunnelID,
+			Kind:          string(j.Kind),
+			Status:        j.Status,
+			StatusText:    s.tr(r, "job_status_"+j.Status),
+			Attempts:      j.Attempts,
+			RunAtMS:       j.RunAtMS,
+			RunAt:         fmtMS(j.RunAtMS),
+			CreatedAtMS:   j.CreatedAtMS,
+			CreatedAt:     fmtMS(j.CreatedAtMS),
+			UpdatedAtMS:   j.UpdatedAtMS,
+			UpdatedAt:     fmtMS(j.UpdatedAtMS),
+			Lease:         lease,
+			LastError:     j.LastError,
+			Directory:     j.Directory,
+			Identifiers:   j.Identifiers,
+			LCert:         s.tr(r, "th_cert"),
+			LTunnel:       s.tr(r, "th_tunnel"),
+			LDomain:       s.tr(r, "th_domain"),
+			LDirectory:    s.tr(r, "sum_directory"),
+			LExpires:      s.tr(r, "kv_expires"),
+			LCreated:      s.tr(r, "kv_created"),
+			LLastAttempt:  s.tr(r, "kv_last_attempt"),
+			LNextRun:      s.tr(r, "th_next_run"),
+			LAttempts:     s.tr(r, "th_attempts"),
+			LLease:        s.tr(r, "th_lease"),
+			LLastError:    s.tr(r, "th_last_error"),
+			LServer:       s.tr(r, "em_server"),
+		}
+		row.Domain = strings.Join(j.Identifiers, ", ")
+		if j.Kind == store.JobServer {
+			row.Domain = s.domain // the API domain, not a tunnel name
+		}
+		row.Badge = caBadge(j.Directory)
+		row.BadgeText = s.tr(r, "job_ca_"+row.Badge)
+		if j.Status == "done" {
+			if j.Kind == store.JobServer {
+				if !serverRead {
+					serverRead = true
+					if cert, err := s.store.ServerCertificate(r.Context(), s.domain); err == nil && cert != nil {
+						serverExpiry = cert.Expiry
+					}
+				}
+				row.ExpiryMS = msOf(serverExpiry)
+			} else if ms, ok := expiries[j.CertificateID]; ok {
+				row.ExpiryMS = ms
+			}
+			row.Expiry = fmtMS(row.ExpiryMS)
+		}
+		out = append(out, row)
+	}
+	return out
 }
 
 // jobsView loads the jobs table's rows and the status counts.
@@ -379,24 +534,15 @@ func (s *Server) jobsView(r *http.Request) ([]jobsRow, jobsCounts, error) {
 	if err != nil {
 		return nil, jobsCounts{}, err
 	}
-	var rows []jobsRow
-	for _, j := range rowsData {
-		lease := "-"
-		if j.LeaseOwner != "" {
-			lease = j.LeaseOwner + " until " + fmtMS(j.LeaseUntilMS)
+	expiriesMS := map[string]int64{}
+	if raw, err := s.store.TunnelCertificateExpiries(r.Context()); err == nil {
+		for id, expiry := range raw {
+			if ms := msOf(expiry); ms > 0 {
+				expiriesMS[id] = ms
+			}
 		}
-		rows = append(rows, jobsRow{
-			CertificateID: j.CertificateID,
-			TunnelID:      j.TunnelID,
-			Kind:          string(j.Kind),
-			Status:        j.Status,
-			Attempts:      j.Attempts,
-			RunAt:         fmtMS(j.RunAtMS),
-			Lease:         lease,
-			LastError:     j.LastError,
-			CreatedAt:     fmtMS(j.CreatedAtMS),
-		})
 	}
+	rows := s.jobRowViews(r, rowsData, expiriesMS)
 	pending, done, failed, abandoned, _ := s.store.JobStatusCounts(r.Context())
 	var limit int64
 	if s.limits != nil {

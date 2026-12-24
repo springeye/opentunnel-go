@@ -250,16 +250,74 @@
     pullSetupLogs();
   }
 
-  // --- jobs page: auto-refresh the tbody while anything is pending
+  // --- relative times: every .rel span carries the Unix-ms moment in
+  // data-ms (and the exact server-rendered text as the fallback in
+  // data-exact). The front end relativizes in the viewer's language
+  // and keeps it fresh across the pollers, so a server-rendered
+  // timestamp never drifts out of date mid-poll.
+  function relUnit(diff) {
+    var s = Math.abs(Math.round(diff / 1000));
+    var v;
+    if (s < 90) return tr("js_rel_s").replace("%s", Math.max(1, s));
+    if (s < 3600) { v = Math.max(1, Math.round(s / 60)); return tr("js_rel_m").replace("%s", v); }
+    if (s < 86400) { v = Math.round(s / 3600); return tr("js_rel_h").replace("%s", v); }
+    v = Math.round(s / 86400);
+    return tr("js_rel_d").replace("%s", v);
+  }
+
+  function relText(ms) {
+    var diff = ms - Date.now();
+    if (Math.abs(diff) < 45000) return tr("js_rel_now");
+    var unit = relUnit(diff);
+    return diff < 0 ? tr("js_rel_ago").replace("%s", unit) : tr("js_rel_in").replace("%s", unit);
+  }
+
+  function applyRel(root) {
+    (root || document).querySelectorAll(".rel[data-ms]").forEach(function (el) {
+      var ms = parseInt(el.getAttribute("data-ms"), 10);
+      if (!ms) return;
+      el.textContent = relText(ms);
+      var exact = el.getAttribute("data-exact");
+      if (exact) el.title = exact;
+    });
+  }
+  window.adminApplyRel = applyRel;
+  applyRel();
+  setInterval(function () { applyRel(); }, 30000);
+
+  // --- jobs page: refresh the tbody every 3s while the page is open
+  // (terminal jobs keep showing), preserving the expanded rows (keyed
+  // by certificate ID) and re-relativizing the fresh timestamps.
   var jobsTable = document.getElementById("jobs-table");
   if (jobsTable && jobsTable.getAttribute("data-autorefresh")) {
     var every = parseInt(jobsTable.getAttribute("data-autorefresh"), 10) || 3000;
+    var expanded = {};
+    // Remember what was expanded before the first swap, too.
+    jobsTable.querySelectorAll("tr.job-detail.open").forEach(function (row) {
+      expanded[row.getAttribute("data-cert-for")] = true;
+    });
+    jobsTable.addEventListener("click", function (ev) {
+      var main = ev.target.closest("tr.job-row");
+      if (!main) return;
+      var id = main.getAttribute("data-cert");
+      var detail = jobsTable.querySelector('tr.job-detail[data-cert-for="' + id + '"]');
+      if (!detail) return;
+      detail.classList.toggle("open");
+      expanded[id] = detail.classList.contains("open");
+    });
     setInterval(function () {
       fetch("/jobs/rows").then(function (r) {
         if (!r.ok) throw new Error("status " + r.status);
         return r.text();
       }).then(function (html) {
-        jobsTable.querySelector("tbody").innerHTML = html;
+        var fresh = document.createElement("tbody");
+        fresh.innerHTML = html;
+        // Carry the expansion state over to the fresh rows.
+        fresh.querySelectorAll("tr.job-detail").forEach(function (row) {
+          if (expanded[row.getAttribute("data-cert-for")]) row.classList.add("open");
+        });
+        jobsTable.querySelector("tbody").innerHTML = fresh.innerHTML;
+        applyRel(jobsTable);
       }).catch(function () { /* transient; the next tick retries */ });
     }, every);
   }
