@@ -15,9 +15,9 @@
       <option value="{{.Name}}" {{if .Selected}}selected{{end}}>{{call $.Layout.Tr (print "ca_" .Name)}}</option>
       {{end}}
     </select>
-    <fieldset class="provider-fields" data-ca="zerossl" {{if ne .CA "zerossl"}}hidden{{end}}>
-      <legend>ZeroSSL</legend>
-      <p class="detail">{{call $.Layout.Tr "ca_zerossl_hint"}}</p>
+    <fieldset class="provider-fields" data-ca="zerossl,gts_production,gts_staging,sslcom" {{if not .EABShown}}hidden{{end}}>
+      <legend id="eab-legend">{{.EABName}}</legend>
+      {{range .EABHints}}<p class="detail" data-hint-for="{{.CA}}" {{if not .Selected}}hidden{{end}}>{{.Hint}}</p>{{end}}
       <label for="{{.EABKid.Form}}">{{.EABKid.Label}} <em>*</em></label>
       <input type="text" id="{{.EABKid.Form}}" name="eab_kid" value="" {{if not .EABKid.Configured}}required data-required="1"{{end}}>
       {{if .EABKid.Configured}}<p class="detail">{{call $.Layout.Tr "cred_configured"}}</p>{{end}}
@@ -34,19 +34,30 @@
   </form>
 </div>
 <script>
-  // Show only the selected CA's extra fields (ZeroSSL EAB, the
+  // Show only the selected CA's extra fields (the shared EAB
+  // fieldset for the presets that need external account binding, the
   // custom directory input); hidden required inputs must lose the
-  // disabled attribute pattern like the DNS step's script.
+  // required attribute like the DNS step's script. The EAB
+  // fieldset's legend follows the selected CA's dropdown label and
+  // its hint switches per preset.
   var sel = document.getElementById('ca');
   function sync() {
+    var legend = document.getElementById('eab-legend');
+    if (legend && sel.selectedOptions[0]) legend.textContent = sel.selectedOptions[0].textContent;
     document.querySelectorAll('fieldset[data-ca]').forEach(function (fs) {
-      var show = fs.getAttribute('data-ca') === sel.value;
+      var names = fs.getAttribute('data-ca').split(',');
+      var show = names.indexOf(sel.value) >= 0;
       fs.hidden = !show;
       fs.querySelectorAll('input').forEach(function (inp) {
         if (inp.getAttribute('data-required') === '1') {
           if (show) { inp.setAttribute('required', ''); } else { inp.removeAttribute('required'); }
         }
       });
+      if (show) {
+        fs.querySelectorAll('[data-hint-for]').forEach(function (p) {
+          p.hidden = p.getAttribute('data-hint-for') !== sel.value;
+        });
+      }
     });
   }
   sel.addEventListener('change', sync);

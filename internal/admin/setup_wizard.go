@@ -38,14 +38,35 @@ const (
 // the same key with the new CA; nothing is skipped because a stored
 // key exists.
 const (
-	caLEProduction = "le_production"
-	caLEStaging    = "le_staging"
-	caZeroSSL      = "zerossl"
-	caCustom       = "custom"
+	caLEProduction  = "le_production"
+	caLEStaging     = "le_staging"
+	caGTSProduction = "gts_production"
+	caGTSStaging    = "gts_staging"
+	caZeroSSL       = "zerossl"
+	caSSLcom        = "sslcom"
+	caCustom        = "custom"
 )
 
 // zeroSSLDirectory is ZeroSSL's ACME directory URL.
 const zeroSSLDirectory = "https://acme.zerossl.com/v2/DigitalCertificateServer"
+
+// gtsProductionDirectory / gtsStagingDirectory are Google Trust
+// Services' ACME directory URLs (EAB required, free via gcloud
+// publicca); sslcomDirectory is SSL.com's (EAB required, paid).
+const (
+	gtsProductionDirectory = "https://dv.acme-v02.api.pki.goog/directory"
+	gtsStagingDirectory    = "https://dv.acme-v02.test-api.pki.goog/directory"
+	sslcomDirectory        = "https://acme.ssl.com/sslcom-dv/directory"
+)
+
+// caNeedsEAB lists the presets whose ACME accounts require external
+// account binding: both EAB credentials are mandatory.
+var caNeedsEAB = map[string]bool{
+	caZeroSSL:       true,
+	caGTSProduction: true,
+	caGTSStaging:    true,
+	caSSLcom:        true,
+}
 
 // credField is one credential input: the form name, its label key in
 // the i18n catalog, and whether it can be left empty. Value holds the
@@ -162,10 +183,17 @@ func fileConfigFields(fc *config.FileConfig) map[string]string {
 // caPresetOf names the CA preset a config file's ACME settings
 // correspond to.
 func caPresetOf(fc *config.FileConfig) string {
+	u := strings.ToLower(fc.ACMEURL)
 	switch {
 	case fc.ACMEURL == "":
 		return caLEProduction
-	case strings.Contains(strings.ToLower(fc.ACMEURL), "staging"):
+	case strings.Contains(u, "pki.goog") && strings.Contains(u, "test-api"):
+		return caGTSStaging
+	case strings.Contains(u, "pki.goog"):
+		return caGTSProduction
+	case strings.Contains(u, "acme.ssl.com"):
+		return caSSLcom
+	case strings.Contains(u, "staging"):
 		return caLEStaging
 	case strings.TrimRight(fc.ACMEURL, "/") == strings.TrimRight(zeroSSLDirectory, "/"):
 		return caZeroSSL
@@ -220,8 +248,17 @@ func applyCAChoice(fc *config.FileConfig, wiz *wizardState) {
 	case caLEStaging:
 		fc.ACMEURL = letsEncryptStagingDirectory
 		fc.ACMEEABKid, fc.ACMEEABHMACKey = "", ""
+	case caGTSProduction:
+		fc.ACMEURL = gtsProductionDirectory
+		fc.ACMEEABKid, fc.ACMEEABHMACKey = wiz.EABKid, wiz.EABHMACKey
+	case caGTSStaging:
+		fc.ACMEURL = gtsStagingDirectory
+		fc.ACMEEABKid, fc.ACMEEABHMACKey = wiz.EABKid, wiz.EABHMACKey
 	case caZeroSSL:
 		fc.ACMEURL = zeroSSLDirectory
+		fc.ACMEEABKid, fc.ACMEEABHMACKey = wiz.EABKid, wiz.EABHMACKey
+	case caSSLcom:
+		fc.ACMEURL = sslcomDirectory
 		fc.ACMEEABKid, fc.ACMEEABHMACKey = wiz.EABKid, wiz.EABHMACKey
 	case caCustom:
 		fc.ACMEURL = wiz.CustomURL
@@ -422,21 +459,39 @@ func (s *Server) handleSetupEmail(w http.ResponseWriter, r *http.Request) {
 		Selected bool
 	}
 	var cas []caView
-	for _, name := range []string{caLEProduction, caLEStaging, caZeroSSL, caCustom} {
+	for _, name := range []string{caLEProduction, caLEStaging, caGTSProduction, caGTSStaging, caZeroSSL, caSSLcom, caCustom} {
 		cas = append(cas, caView{Name: name, Selected: name == ca})
 	}
+	// The EAB fieldset serves every preset that needs external account
+	// binding (ZeroSSL, both GTS, SSL.com); each shows its own hint.
+	type caHint struct {
+		CA       string
+		Hint     string
+		Selected bool
+	}
+	var hints []caHint
+	for _, name := range []string{caZeroSSL, caGTSProduction, caGTSStaging, caSSLcom} {
+		key := "ca_" + name + "_hint"
+		if name == caZeroSSL {
+			key = "ca_zerossl_hint" // existing key
+		}
+		hints = append(hints, caHint{CA: name, Hint: s.tr(r, key), Selected: name == ca})
+	}
 	s.render(w, http.StatusOK, "setup_email.html", map[string]any{
-		"Layout":    s.baseFor(r, s.tr(r, "email_ca_h"), wiz.base()+"/email"),
-		"Step":      3,
-		"CSRF":      s.session(r).csrf,
-		"Action":    wiz.base(),
-		"Email":     wiz.Email,
-		"CAs":       cas,
-		"CA":        ca,
-		"EABKid":    eabKid,
-		"EABKey":    eabKey,
-		"CustomURL": customURL,
-		"Error":     s.trSafe(r, r.URL.Query().Get("error")),
+		"Layout":     s.baseFor(r, s.tr(r, "email_ca_h"), wiz.base()+"/email"),
+		"Step":       3,
+		"CSRF":       s.session(r).csrf,
+		"Action":     wiz.base(),
+		"Email":      wiz.Email,
+		"CAs":        cas,
+		"CA":         ca,
+		"EABKid":     eabKid,
+		"EABKey":     eabKey,
+		"EABShown":   caNeedsEAB[ca],
+		"EABName":    s.tr(r, caDisplayName(ca)),
+		"EABHints":   hints,
+		"CustomURL":  customURL,
+		"Error":      s.trSafe(r, r.URL.Query().Get("error")),
 	})
 }
 
@@ -453,7 +508,7 @@ func (s *Server) handleSetupEmailPost(w http.ResponseWriter, r *http.Request) {
 	}
 	ca := r.FormValue("ca")
 	switch ca {
-	case caLEProduction, caLEStaging, caZeroSSL, caCustom:
+	case caLEProduction, caLEStaging, caGTSProduction, caGTSStaging, caZeroSSL, caSSLcom, caCustom:
 	default:
 		http.Redirect(w, r, wiz.base()+"/email?error=err_pick_ca", http.StatusSeeOther)
 		return
@@ -468,16 +523,15 @@ func (s *Server) handleSetupEmailPost(w http.ResponseWriter, r *http.Request) {
 	}
 	customURL := strings.TrimSpace(r.FormValue("acme_url"))
 	switch ca {
-	case caZeroSSL:
-		if eabKid == "" || eabKey == "" {
-			http.Redirect(w, r, wiz.base()+"/email?error=err_ca_eab", http.StatusSeeOther)
-			return
-		}
 	case caCustom:
 		if customURL == "" || !strings.HasPrefix(customURL, "https://") {
 			http.Redirect(w, r, wiz.base()+"/email?error=err_ca_url", http.StatusSeeOther)
 			return
 		}
+	}
+	if caNeedsEAB[ca] && (eabKid == "" || eabKey == "") {
+		http.Redirect(w, r, wiz.base()+"/email?error=err_ca_eab", http.StatusSeeOther)
+		return
 	}
 	wiz.Email = email
 	wiz.CA = ca
@@ -492,8 +546,14 @@ func caDisplayName(ca string) string {
 	switch ca {
 	case caLEStaging:
 		return "ca_le_staging"
+	case caGTSProduction:
+		return "ca_gts_production"
+	case caGTSStaging:
+		return "ca_gts_staging"
 	case caZeroSSL:
 		return "ca_zerossl"
+	case caSSLcom:
+		return "ca_sslcom"
 	case caCustom:
 		return "ca_custom"
 	default:
@@ -544,7 +604,7 @@ func (s *Server) handleSetupConfirm(w http.ResponseWriter, r *http.Request) {
 		}
 		rows = append(rows, summaryRow{Label: s.tr(r, def.LabelKey), Value: display})
 	}
-	if ca == caZeroSSL {
+	if caNeedsEAB[ca] {
 		for label, value := range map[string]string{
 			s.tr(r, "cred_eab_kid"):  wiz.EABKid,
 			s.tr(r, "cred_eab_hmac"): wiz.EABHMACKey,
