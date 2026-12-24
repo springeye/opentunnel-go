@@ -1,0 +1,120 @@
+[English](README.md) | 简体中文
+
+# opentunnel-go
+
+![CI](https://github.com/springeye/opentunnel-go/actions/workflows/ci.yml/badge.svg)
+![License](https://img.shields.io/badge/license-MIT-blue.svg)
+
+[anomalyco/opentunnel](https://github.com/anomalyco/opentunnel) blind-TLS
+隧道服务端的单二进制 Go 重实现。与官方客户端完全互操作：Rust CLI、
+`@opentunnel/client` SDK，以及托管服务自身的协议。
+
+blind-TLS 隧道让 NAT 后面的设备获得一个公网 HTTPS URL，而隧道服务端
+完全看不到流量。设备（即 *client*）持有隧道私钥并在本地终止 TLS；
+服务端只转发加密记录：
+
+```text
+visitor                          server                       your machine
+   |                               |                               |
+   |  TLS SNI: app.<id>.localhost  |                               |
+   |  -------------------------->  :8443  SNI relay picks tunnel   |
+   |                               |  --- open conn over WS --->   bridge
+   |                               |                               |  TLS handshake
+   |                               |     <== encrypted bytes ==>   |  (blind to server)
+   |                               |                               |
+   |                               |                          local app :4096
+```
+
+与上游服务端的差异：用 SQLite 替代 MySQL，基于 Docker 部署。支持
+ACME 签发（`ISSUER=acme`，RFC 8555 + DNS-01）——见
+[docs/acme.zh-CN.md](docs/acme.zh-CN.md)；其中 Cloudflare DNS provider
+按上游实现逐行编写，但尚未用真实凭证验证过。
+
+## 特性
+
+- **blind-TLS 隧道**，与官方客户端完全互操作：HTTP API 供应、
+  local CA 证书签发、每个客户端会话一条 bridge WebSocket。
+- **标准 ACME 签发**（`ISSUER=acme`，RFC 8555，DNS-01）：支持
+  Let's Encrypt、ZeroSSL 及其他合规 CA；签发任务持久化、重启后
+  续跑、自动续期；内置 DNS provider（Cloudflare、DNSPod、阿里云、
+  Route 53、华为云、exec、challtestsrv）。
+- **本地测试 CA**（`ISSUER=local`）：开发用，零配置、即签即用。
+- **Web 管理控制台**：账户登录（admin/operator/viewer）、纯浏览器
+  的 setup 与 reconfigure 向导、仪表盘、隧道操作、签发任务、JSONL
+  导出、日志环形缓冲与实时监控——支持英文与简体中文。
+- **生产级细节**：限流、背压预算、空闲/半关闭超时、trusted proxy
+  处理、SQLite 在线备份、只向前推进的 schema 迁移。
+- **与上游的差异**：SQLite（纯 Go，禁用 CGO）替代 MySQL；基于
+  Docker 的开发与部署；用 Web 管理控制台替代上游的 admin API 与
+  export。无 mesh（多区域）、analytics、官网；ingress 不支持
+  PROXY protocol（路由仍支持客户端侧 `--proxy-protocol`）。
+
+## 快速开始
+
+```sh
+docker compose up -d server
+curl http://localhost:8080/health
+```
+
+把官方 CLI（来自上游仓库）指向服务端，并将本机 4096 端口上的应用
+暴露出去：
+
+```sh
+export OPENTUNNEL_API=http://localhost:8080
+opentunnel --ca-cert data/local-ca.pem route add 4096
+```
+
+CLI 会打印路由 URL `https://<route>.<id>.localhost:8443`。多数系统
+会把 `*.localhost` 解析到 loopback，因此访客无需任何 DNS 配置即可
+访问：
+
+```sh
+curl --resolve '<route>.<id>.localhost:8443:127.0.0.1' \
+  --cacert data/local-ca.pem \
+  https://<route>.<id>.localhost:8443/
+```
+
+## 文档
+
+VPS/NAS 生产部署只需三条命令和一个浏览器向导——见
+[部署指南](docs/deploy.zh-CN.md)。
+
+| 文档 | 内容 |
+| --- | --- |
+| [docs/configuration.zh-CN.md](docs/configuration.zh-CN.md) | 全部环境变量、默认值与含义 |
+| [docs/acme.zh-CN.md](docs/acme.zh-CN.md) | 标准 ACME 签发、DNS provider、CSR 要求、已知兼容 CA |
+| [docs/admin-console.zh-CN.md](docs/admin-console.zh-CN.md) | 账户、setup 向导、设置与重新配置、控制台各页面 |
+| [docs/deploy.zh-CN.md](docs/deploy.zh-CN.md) | 生产部署、DNS 拓扑、备份、升级 |
+| [CHANGELOG.md](CHANGELOG.md) | 版本历史 |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | 构建、测试、参与贡献 |
+| [SECURITY.md](SECURITY.md) | 安全策略与漏洞报告 |
+| [LICENSE](LICENSE) | MIT 许可证 |
+| 上游 [`docs/protocol.md`](https://github.com/anomalyco/opentunnel/blob/dev/docs/protocol.md) | 线上协议（事实来源） |
+
+## 互操作基线
+
+- 官方 CLI：**v0.7.0**。
+- 上游服务端：[`anomalyco/opentunnel`](https://github.com/anomalyco/opentunnel)
+  dev 分支 HEAD `2a550bf`（2026-12-17）。
+- 线上协议遵循上游 `docs/protocol.md`。上游 dev 分支变动后，应先
+  重跑 `spec/` 中的一致性向量和下文的端到端冒烟，再声明互操作性。
+
+## 端到端冒烟
+
+`e2e/smoke.sh` 在容器里运行官方 Rust CLI（v0.7.0）对本服务端做冒烟：
+创建隧道、attach、并经 visitor 路径取回 echo 页面。先下载 Linux x64
+CLI 二进制（通过 `.gitignore` 不进 git）：
+
+```sh
+gh release download v0.7.0 -R anomalyco/opentunnel \
+  -p 'opentunnel-linux-x64.tar.gz' -D e2e
+tar -xzf e2e/opentunnel-linux-x64.tar.gz -C e2e
+sh e2e/smoke.sh
+```
+
+标准 Go 命令同样可用（`go test ./...`、`go build`）；把工具链放进
+容器运行只是可选方式——见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+
+## 许可证
+
+MIT —— 见 [LICENSE](LICENSE)。
