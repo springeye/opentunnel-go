@@ -14,50 +14,92 @@ The protocol source of truth is the upstream `docs/protocol.md`.
 
 - Go 1.27, stdlib only (no testify; tests use plain `testing`).
 - SQLite via `modernc.org/sqlite` (pure Go, CGO disabled).
-- Docker multi-stage builds; all Go tooling runs in containers.
+- Container toolchain: **docker** (Microsoft WSL containers CLI) +
+  **docker compose**; multi-stage builds; all Go tooling runs in containers.
+  This machine has **no docker/kiri** — never use docker commands.
 
 ## Container-only development convention
 
 The host has **no Go toolchain**. Never run `go` on the host; everything goes
-through Docker:
+through **docker** / **docker compose**.
+
+> Note on the CLI: the machine has two `docker.exe` binaries. The real CLI is
+> `C:\Program Files\WSL\docker.exe` (no compose support);
+> `~/.local/bin/docker.exe` is a wrapper that also handles `docker compose`.
+> Interactive shells reach the wrapper via a pwsh profile function, but
+> agent/tool harnesses run with `-NoProfile` where the function does not
+> exist and PATH resolves to the real `docker.exe`. Therefore **always invoke
+> compose as the standalone `docker compose` command** (or
+> `& "$env:USERPROFILE\.local\bin\docker.exe" compose ...`); never bare
+> `docker compose` in scripts or agent sessions.
+
+Verified standard commands (docker 3.0.5 / docker compose 0.7.2):
 
 ```sh
-docker compose run --rm test go test ./...   # tests
-docker compose run --rm test go vet ./...    # vet
-task race                                    # tests with -race (needs CGO: the compose test service
-                                             # defaults to CGO_ENABLED=0; task race enables it and
-                                             # installs gcc/musl-dev in the container)
-docker build -t opentunnel-go:dev .  # build image
-docker compose up -d server                  # run
-docker compose down                          # stop
-docker compose --profile debug up -d debug   # delve on :2345
+# Image build (base images must exist locally first, see network notes;
+# the Dockerfile accepts a GOPROXY build arg — required on this network):
+docker build --build-arg GOPROXY=https://proxy.golang.org,direct -t opentunnel-go:dev .
+
+# Tests/vet: run a long-lived test container (docker compose cannot, see below).
+# One-time setup — named module/build caches so downloads are reused:
+docker volume create opentunnel-go-mod-cache
+docker volume create opentunnel-go-build-cache
+$repo=$PWD.Path
+docker run -d --name opentunnel-test --entrypoint sleep `
+  -v "${repo}:/app" `
+  -v opentunnel-go-mod-cache:/go/pkg/mod `
+  -v opentunnel-go-build-cache:/root/.cache/go-build `
+  -e CGO_ENABLED=0 -e GOPROXY=https://proxy.golang.org,direct -w /app `
+  golang:1.27-alpine infinity
+
+docker exec opentunnel-test go vet ./...    # vet
+docker exec opentunnel-test go test ./...   # tests
+docker rm -f opentunnel-test       # when done
+
+# Run the server (equivalent of the compose `server` service):
+docker run -d --name opentunnel-server `
+  -p 127.0.0.1:8080:8080 -p 127.0.0.1:8443:8443 `
+  -v "${PWD}\data:/data" opentunnel-go:dev
+docker logs opentunnel-server               # inspect
+docker rm -f opentunnel-server     # stop
 ```
 
-The admin console is off by default in dev compose (`ADMIN_LISTEN`
-defaults to `off`; prod compose ships it on `:9090` with 9090
-published). To enable it in dev, set the variable in your shell before
-`up` (pwsh: `$env:ADMIN_LISTEN=":9090"`), then
-`docker compose up -d server`; the console listens on container port
-9090 and authenticates with accounts — the first visit to `/setup`
-creates the admin (M9; there is no ADMIN_TOKEN anymore). The compose
-`ports` stay 8080/8443 — when host access is needed, add
-`-p 9090:9090` (e.g. `docker compose run --rm -p 9090:9090 server` or an
-override file) rather than changing the compose file.
+**docker compose limitation:** docker compose 0.7.2 validates the *whole*
+compose file before any operation and rejects anonymous volumes
+(`client` service, `/home/ot/.local/share`), so even
+`docker compose up -d test` or `up -d server` fails. That is why the
+canonical commands above are plain `docker run`. `--profile` does not
+bypass the check either. The docker-compose.yml files stay unchanged —
+they remain correct for real docker users.
 
-If `task` (go-task) is installed on the host, the same commands are:
-`task test / vet / build / up / down / logs / debug`.
+The admin console is off by default in dev (`ADMIN_LISTEN` defaults to
+`off`; prod compose ships it on `:9090` with 9090 published). To enable
+it in dev, add `-e ADMIN_LISTEN=:9090 -p 127.0.0.1:9090:9090` to the
+`docker run` above; the console listens on container port 9090 and
+authenticates with accounts — the first visit to `/setup` creates the
+admin (M9; there is no ADMIN_TOKEN anymore).
 
-Install go-task if missing: `scoop install go-task` or `winget install Task.Task`.
-
-### Network / proxy notes
+### Network / proxy notes (verified 2026-12)
 
 - Host internet access requires a proxy: `HTTP_PROXY`/`HTTPS_PROXY` =
   `http://127.0.0.1:8888`.
-- Container network: `docker pull` works directly (via registry mirror).
-  The `test` service reaches the Go module proxy directly; if it ever fails,
-  uncomment `HTTPS_PROXY: http://host.docker.internal:8888` in the `test`
-  service environment, and pass `--build-arg HTTP_PROXY=http://host.docker.internal:8888`
-  to `docker build` (the Dockerfiles accept `HTTP_PROXY` build args).
+- The docker engine does **not** use the host proxy env for docker.io
+  pulls; `host.docker.internal` does not resolve, and the host proxy is
+  not reachable from containers (connection refused) or the VM bridge.
+- **Registry pulls:** docker.io images fail (timeout). Pull from the
+  registry-mirror mirror and retag:
+  ```sh
+  docker pull alpine:3.21
+  docker pull golang:1.27-alpine
+  docker tag alpine:3.21 alpine:3.21
+  docker tag golang:1.27-alpine golang:1.27-alpine
+  ```
+- **ghcr.io pulls work** with the host proxy env set in the shell:
+  `$env:HTTPS_PROXY="http://127.0.0.1:8888"; docker pull ghcr.io/...`.
+- **Containers have direct outbound internet** (no proxy needed):
+  Go modules download fine with `GOPROXY=https://proxy.golang.org,direct`
+  (set as env in the test container / as build arg for `docker build`).
+  proxy.golang.org itself is unreachable directly.
 
 ## Configuration
 
@@ -144,13 +186,37 @@ distroless, so the endpoint certificate and the EAB config come from
 the repo: `testdata/pebble-tls-*` and `pebble-config-eab.json`):
 
 ```sh
-docker compose --profile acme-test up -d pebble challtestsrv
-docker compose run --rm \
-  -e PEBBLE_URL=https://pebble:14000/dir \
-  -e CHALLTESTSRV_URL=http://challtestsrv:8055 \
-  -e ACME_CA_BUNDLE=/app/testdata/pebble-tls-cert.pem \
-  test go test ./internal/acme/ -run TestPebble -count=1 -v
-docker compose --profile acme-test down   # stop them afterwards
+# docker compose --profile does NOT work here (anonymous-volume validation
+# blocks the whole file); start Pebble manually:
+$repo=$PWD.Path
+$env:HTTPS_PROXY="http://127.0.0.1:8888"   # needed to pull the ghcr images once
+docker pull ghcr.io/letsencrypt/pebble:latest
+docker pull ghcr.io/letsencrypt/pebble-challtestsrv:latest
+docker network create opentunnel-acme
+docker run -d --name challtestsrv --network opentunnel-acme `
+  -p 127.0.0.1:8055:8055 --entrypoint /app ghcr.io/letsencrypt/pebble-challtestsrv:latest `
+  -dnsserver :8053 -management :8055 -http01 "" -https01 "" -tlsalpn01 "" -doh ""
+docker run -d --name pebble --network opentunnel-acme `
+  -p 127.0.0.1:14000:14000 `
+  -v "${repo}\pebble-config-eab.json:/test/config/pebble-config-eab.json" `
+  -v "${repo}\testdata\pebble-tls-cert.pem:/certs/pebble-tls-cert.pem" `
+  -v "${repo}\testdata\pebble-tls-key.pem:/certs/pebble-tls-key.pem" `
+  --entrypoint /app ghcr.io/letsencrypt/pebble:latest `
+  -config /test/config/pebble-config-eab.json -dnsserver challtestsrv:8053
+
+# Start the test container as above (Container-only development convention),
+# then join the acme network with aliases matching the compose service names:
+docker network connect --link pebble:pebble --link challtestsrv:challtestsrv `
+  opentunnel-acme opentunnel-test
+docker exec `
+  -e PEBBLE_URL=https://pebble:14000/dir `
+  -e CHALLTESTSRV_URL=http://challtestsrv:8055 `
+  -e ACME_CA_BUNDLE=/app/testdata/pebble-tls-cert.pem `
+  opentunnel-test go test ./internal/acme/ -run TestPebble -count=1 -v
+
+# stop them afterwards
+docker rm -f pebble; docker rm -f challtestsrv
+docker network remove opentunnel-acme
 ```
 
 Without `PEBBLE_URL`/`CHALLTESTSRV_URL` set, the tests skip (the

@@ -7,6 +7,11 @@ WORKDIR /src
 ARG HTTP_PROXY
 ARG HTTPS_PROXY
 ENV http_proxy=${HTTP_PROXY} https_proxy=${HTTPS_PROXY}
+# Go module proxy override (optional). On networks where the host proxy is
+# unreachable from containers but direct outbound works, build with:
+#   docker build --build-arg GOPROXY=https://proxy.golang.org,direct ...
+ARG GOPROXY
+ENV GOPROXY=${GOPROXY}
 
 COPY go.mod go.sum ./
 RUN go mod download
