@@ -41,6 +41,12 @@ type Options struct {
 	Ring       *logging.Ring
 	Domain     string
 	ConfigFile string
+	// DatabaseFile is the SQLite database's path: the backup page
+	// derives its data/backups directory from it.
+	DatabaseFile string
+	// Version is the server binary's version string (the release
+	// build stamps it via -ldflags -X main.version); "dev" otherwise.
+	Version string
 	// Issuer is the effective ISSUER ("local" or "acme") and ACMEURL
 	// the effective ACME_URL: the setup status page reports which
 	// directory the certificate comes from (staging or production).
@@ -72,6 +78,8 @@ type Server struct {
 	ring         *logging.Ring
 	domain       string
 	configFile   string
+	dbFile       string
+	version      string
 	issuer       string
 	acmeURL      string
 	dnsProvider  string
@@ -98,6 +106,8 @@ func New(opts Options) (*Server, error) {
 		ring:         opts.Ring,
 		domain:       strings.ToLower(opts.Domain),
 		configFile:   opts.ConfigFile,
+		dbFile:       opts.DatabaseFile,
+		version:      opts.Version,
 		issuer:       opts.Issuer,
 		acmeURL:      opts.ACMEURL,
 		dnsProvider:  opts.DNSProvider,
@@ -153,6 +163,13 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /settings", s.auth(CapSettings, http.HandlerFunc(s.handleSettings)))
 	mux.Handle("GET /settings/status/fragment", s.auth(CapSettings, http.HandlerFunc(s.handleSettingsCertFragment)))
 	mux.Handle("POST /settings/reissue", s.auth(CapSettings, http.HandlerFunc(s.handleSettingsReissue)))
+	// Backups (admin only): the snapshot list, the create action and
+	// the per-file download.
+	mux.Handle("GET /backups", s.auth(CapSettings, http.HandlerFunc(s.handleBackups)))
+	mux.Handle("POST /backups/create", s.auth(CapSettings, http.HandlerFunc(s.handleBackupsCreate)))
+	mux.Handle("GET /backups/download", s.auth(CapSettings, http.HandlerFunc(s.handleBackupsDownload)))
+	// The update check answers JSON through the same gate.
+	mux.Handle("POST /settings/update-check", s.auth(CapSettings, http.HandlerFunc(s.handleUpdateCheck)))
 	// User management (M9): admin only.
 	mux.Handle("GET /users", s.auth(CapUsersManage, http.HandlerFunc(s.handleUsers)))
 	mux.Handle("POST /users/new", s.auth(CapUsersManage, http.HandlerFunc(s.handleUserCreate)))

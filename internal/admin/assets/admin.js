@@ -348,6 +348,61 @@
     }, 3000);
   }
 
+  // --- settings update check: POST through fetch and render the
+  // JSON result next to the button (up to date / new version link /
+  // failure). Best effort by design.
+  var updateForm = document.querySelector("form[data-update-check]");
+  if (updateForm) {
+    var resultBox = document.getElementById("update-result");
+    updateForm.addEventListener("submit", function (ev) {
+      ev.preventDefault();
+      if (!setLoading(updateForm)) return;
+      var body = new URLSearchParams(new FormData(updateForm));
+      fetch("/settings/update-check", {
+        method: "POST",
+        body: body,
+        headers: { "Content-Type": "application/x-www-form-urlencoded" }
+      }).then(function (resp) {
+        if (!resp.ok) throw new Error("status " + resp.status);
+        return resp.json();
+      }).then(function (data) {
+        var btn = updateForm.querySelector("button[type=submit]");
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = btn.dataset.original;
+          btn.classList.remove("loading");
+        }
+        resultBox.textContent = "";
+        if (data.error) {
+          resultBox.textContent = tr("js_update_check_failed");
+          return;
+        }
+        if (data.upToDate) {
+          resultBox.textContent = tr("js_up_to_date");
+          return;
+        }
+        resultBox.textContent = tr("js_update_available").replace("%s", data.latest);
+        if (data.releaseURL) {
+          var a = document.createElement("a");
+          a.href = data.releaseURL;
+          a.target = "_blank";
+          a.rel = "noreferrer";
+          a.textContent = "↗";
+          resultBox.appendChild(document.createTextNode(" "));
+          resultBox.appendChild(a);
+        }
+      }).catch(function () {
+        resultBox.textContent = tr("js_update_check_failed");
+        var btn = updateForm.querySelector("button[type=submit]");
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = btn.dataset.original;
+          btn.classList.remove("loading");
+        }
+      });
+    });
+  }
+
   // Log viewer: poll /logs/tail?after=<lastSeq> while "follow" is on.
   var logBody = document.getElementById("log-body");
   if (logBody) {

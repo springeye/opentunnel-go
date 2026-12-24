@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Admin console backup page: one-click online snapshots (VACUUM INTO), browser downloads, automatic retention of the newest 5 backups (admin only).
+- Settings page About block: application version and database schema version, plus a "Check for update" button (best-effort query of the GitHub releases API).
+
 ## [1.0.0] - 2026-12-24
 
 Initial release: a single-binary Go reimplementation of the upstream

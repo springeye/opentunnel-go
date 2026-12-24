@@ -81,7 +81,16 @@ never see the nav item or the page) shows the effective configuration:
 the public domain, the issuer mode, the certificate authority
 (production/staging badge), the DNS provider, the stored server
 certificate with its expiry, and whether `config.json` was applied at
-startup. It offers two actions:
+startup. An **About** block at the top shows the server's version
+(stamped at release build time; source builds report `dev`) and the
+database schema version, next to a **Check for update** button: it
+asks GitHub's releases API for the latest published release and
+answers "Up to date", a new-version note with a link to the release,
+or a failure text. The check is **best-effort** — it fails on offline
+or restricted networks (and cached answers are reused for an hour).
+The button only informs; upgrading is still done on the server (see
+the deployment guide's [Upgrading and rolling
+back](deploy.md#upgrading-and-rolling-back)). It offers two actions:
 
 - **Reissue the certificate now** — orders a fresh certificate for
   the API domain through the job queue (`POST /settings/reissue`,
@@ -127,6 +136,23 @@ Changing the **domain** is the one-way door the wizard warns about on
 the review page: tunnels live under `<random>.<domain>`, so a new
 domain invalidates every existing tunnel hostname and its DNS records
 — clients must create new tunnels afterwards.
+
+## Backups
+
+The **Backups** page (`/backups`, admin only) takes one-click online
+backups of the SQLite database: **Create backup** runs
+`VACUUM INTO` — a consistent snapshot even while the server is
+writing — into `data/backups/<UTC-timestamp>-opentunnel.db`,
+answers with the file name, and lists every snapshot (file name,
+size, age) with a **Download** link per row for taking the file off
+the server through the browser. Retention is automatic: at most the
+most recent **5** backups are kept, and creating a new one deletes
+the oldest. The directory lives next to the database inside the
+`data/` bind mount, so snapshots persist like the rest of the data.
+To **restore**, follow "Backups and restore" in the
+[deployment guide](deploy.md#backups-and-restore) — stop the server,
+replace `data/opentunnel.db` with the snapshot, remove the
+stale WAL side files and start again.
 
 ## Managing accounts
 
@@ -175,6 +201,8 @@ procedure.
   tunnel ID and attempts. The page refreshes itself every few
   seconds while open. The tunnel detail page shows the same
   certificate information through the shared detail block.
+- **Backups** (`/backups`): the one-click online snapshots described
+  above — create, list, download, keep the newest 5.
 - **Export** (`/export`): every stored record as JSONL — the same
   shape the upstream admin export produces, one `StoredTunnel` per
   line — as an attachment download.

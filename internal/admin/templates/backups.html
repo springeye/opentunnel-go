@@ -1,0 +1,32 @@
+{{define "backups.html"}}
+{{template "head" .}}
+<h1>{{call $.Layout.Tr "title_backups"}}</h1>
+<p>{{call $.Layout.Tr "backups_intro"}}</p>
+{{if .Created}}
+<p class="alert ok">{{call $.Layout.Tr "backups_created"}} <code>{{.Created}}</code></p>
+{{else if .Err}}
+<p class="alert error">{{call $.Layout.Tr "backups_failed"}}{{if .Err}} — {{.Err}}{{end}}</p>
+{{end}}
+<p class="detail">{{call $.Layout.Tr "backups_retention"}}</p>
+<p class="detail">{{call $.Layout.Tr "backups_restore_note"}}</p>
+<form method="post" action="/backups/create">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <button type="submit">{{call $.Layout.Tr "backups_create"}}</button>
+</form>
+<table class="list">
+  <thead><tr><th>{{call $.Layout.Tr "th_backup_file"}}</th><th>{{call $.Layout.Tr "th_backup_size"}}</th><th>{{call $.Layout.Tr "th_created"}}</th><th></th></tr></thead>
+  <tbody>
+  {{range .Rows}}
+    <tr>
+      <td><code>{{.Name}}</code></td>
+      <td>{{.Size}}</td>
+      <td><span class="rel" data-ms="{{.ModMS}}" data-exact="{{.ModTime}}">{{.ModTime}}</span></td>
+      <td><a class="button secondary" href="/backups/download?name={{.Name}}">{{call $.Layout.Tr "backups_download"}}</a></td>
+    </tr>
+  {{else}}
+    <tr><td colspan="4" class="empty">{{call $.Layout.Tr "backups_empty"}}</td></tr>
+  {{end}}
+  </tbody>
+</table>
+{{template "foot" .}}
+{{end}}

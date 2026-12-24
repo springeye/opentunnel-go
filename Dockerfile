@@ -12,11 +12,14 @@ ENV http_proxy=${HTTP_PROXY} https_proxy=${HTTPS_PROXY}
 #   docker build --build-arg GOPROXY=https://proxy.golang.org,direct ...
 ARG GOPROXY
 ENV GOPROXY=${GOPROXY}
+# Version stamp (optional; the release pipeline passes the tag):
+#   docker build --build-arg VERSION=v1.2.3 ...
+ARG VERSION=dev
 
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/opentunnel-server ./cmd/server
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o /out/opentunnel-server ./cmd/server
 
 # Runtime stage: minimal image, non-root user, healthcheck via busybox wget.
 FROM alpine:3.21

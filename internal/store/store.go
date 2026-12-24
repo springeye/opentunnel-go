@@ -134,6 +134,12 @@ func (s *Store) Version(ctx context.Context) (int, error) {
 	return s.currentVersion(ctx)
 }
 
+// DB exposes the raw database handle (the admin console's backup page
+// runs VACUUM INTO through it). Callers must not close it.
+func (s *Store) DB() *sql.DB {
+	return s.db
+}
+
 // migrateV1 creates the baseline tables. Tunnels/jobs and other domain
 // tables are added by later milestone migrations.
 func migrateV1(ctx context.Context, tx *sql.Tx) error {

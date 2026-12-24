@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 )
 
@@ -92,6 +93,20 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 		"ReissuePending": r.URL.Query().Get("reissue") == "pending",
 		"ReissueErr":     r.URL.Query().Get("reissue") == "err",
 		"ReissueRaw":     r.URL.Query().Get("raw"),
+		// About block: the binary's version and the schema version.
+		"Version": func() string {
+			if s.version == "" {
+				return "dev"
+			}
+			return s.version
+		}(),
+		"SchemaVersion": func() string {
+			v, err := s.store.Version(r.Context())
+			if err != nil {
+				return "-"
+			}
+			return strconv.Itoa(v)
+		}(),
 	})
 }
 

@@ -5,6 +5,13 @@
 格式基于 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/spec/v2.0.0.html)。
 
+## [Unreleased]
+
+### 新增
+
+- 管理控制台备份页：一键在线快照（VACUUM INTO）、浏览器下载、自动保留最近 5 份（仅 admin）。
+- Settings 页新增"关于"块：显示应用版本与数据库 schema 版本，并提供"检查新版本"按钮（尽力而为查询 GitHub releases API）。
+
 ## [1.0.0] - 2026-12-24
 
 首个发布版本：上游 blind-TLS 隧道服务端的单二进制 Go 重实现，与官方客户端完全互操作。

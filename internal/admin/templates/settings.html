@@ -2,6 +2,20 @@
 {{template "head" .}}
 <h1>{{call $.Layout.Tr "title_settings"}}</h1>
 <p>{{call $.Layout.Tr "settings_intro"}}</p>
+<h2>{{call $.Layout.Tr "about_h"}}</h2>
+<table class="kv">
+  <tbody>
+  <tr><th>{{call $.Layout.Tr "sum_version"}}</th><td><code>{{.Version}}</code></td></tr>
+  <tr><th>{{call $.Layout.Tr "sum_schema"}}</th><td>{{.SchemaVersion}}</td></tr>
+  </tbody>
+</table>
+<form data-update-check>
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <button type="submit">{{call $.Layout.Tr "update_check_btn"}}</button>
+  <span id="update-result" class="detail"></span>
+</form>
+<p class="detail">{{call $.Layout.Tr "update_check_note"}}</p>
+<h2>{{call $.Layout.Tr "settings_config_h"}}</h2>
 {{if .ReissuePending}}
 <p class="alert warn">{{call $.Layout.Tr "reissue_pending"}}</p>
 {{else if .ReissueErr}}

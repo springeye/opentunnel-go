@@ -147,14 +147,14 @@ var enCatalog = catalog{
 	"empty_jobs":       "No jobs recorded.",
 
 	// Jobs enrichment (M12).
-	"th_domain":          "Domain",
-	"jobs_hint":          "The list refreshes itself every few seconds; click a row to expand its full details.",
-	"kv_last_attempt":    "Last attempt",
-	"job_ca_production":  "LE production",
-	"job_ca_staging":     "LE staging (test)",
-	"job_ca_zerossl":     "ZeroSSL",
-	"job_ca_custom":      "custom CA",
-	"job_ca_unknown":     "unknown CA",
+	"th_domain":         "Domain",
+	"jobs_hint":         "The list refreshes itself every few seconds; click a row to expand its full details.",
+	"kv_last_attempt":   "Last attempt",
+	"job_ca_production": "LE production",
+	"job_ca_staging":    "LE staging (test)",
+	"job_ca_zerossl":    "ZeroSSL",
+	"job_ca_custom":     "custom CA",
+	"job_ca_unknown":    "unknown CA",
 
 	// Logs.
 	"title_logs":  "Logs",
@@ -349,6 +349,28 @@ var enCatalog = catalog{
 	"reissue_failed":      "The reissue could not be started.",
 	"reconfigure_btn":     "Reconfigure the server",
 	"reconfigure_note":    "Domain, DNS credentials, certificate authority and ACME email. Writing a new configuration restarts the server.",
+
+	// Backups page.
+	"nav_backups":          "Backups",
+	"title_backups":        "Backups",
+	"backups_intro":        "One-click online backups of the SQLite database (VACUUM INTO — a consistent snapshot, no downtime). Download a snapshot through your browser to take it off the server.",
+	"backups_create":       "Create backup",
+	"backups_download":     "Download",
+	"backups_created":      "Backup created:",
+	"backups_failed":       "The backup could not be created.",
+	"backups_empty":        "No backups yet.",
+	"backups_retention":    "At most the most recent 5 backups are kept — creating a new one deletes the oldest.",
+	"backups_restore_note": "To restore, see \"Backups and restore\" in the deployment guide (docs/deploy.md).",
+	"th_backup_file":       "File",
+	"th_backup_size":       "Size",
+
+	// Settings: About block and update check.
+	"about_h":           "About",
+	"settings_config_h": "Configuration",
+	"sum_version":       "Version",
+	"sum_schema":        "Database schema version",
+	"update_check_btn":  "Check for update",
+	"update_check_note": "The check is best-effort: it asks GitHub's releases API and fails on offline or restricted networks.",
 }
 
 // zhCatalog is the Simplified Chinese catalog. Keys must match
@@ -470,14 +492,14 @@ var zhCatalog = catalog{
 	"empty_jobs":       "暂无任务记录。",
 
 	// 证书任务增强（M12）。
-	"th_domain":          "域名",
-	"jobs_hint":          "任务列表每几秒自动刷新；点击行可展开完整详情。",
-	"kv_last_attempt":    "上次尝试",
-	"job_ca_production":  "LE 生产环境",
-	"job_ca_staging":     "LE 测试环境（staging）",
-	"job_ca_zerossl":     "ZeroSSL",
-	"job_ca_custom":      "自定义 CA",
-	"job_ca_unknown":     "CA 未知",
+	"th_domain":         "域名",
+	"jobs_hint":         "任务列表每几秒自动刷新；点击行可展开完整详情。",
+	"kv_last_attempt":   "上次尝试",
+	"job_ca_production": "LE 生产环境",
+	"job_ca_staging":    "LE 测试环境（staging）",
+	"job_ca_zerossl":    "ZeroSSL",
+	"job_ca_custom":     "自定义 CA",
+	"job_ca_unknown":    "CA 未知",
 
 	"title_logs":  "日志",
 	"logs_sub":    "（内存环形缓冲，最新在后）",
@@ -659,6 +681,28 @@ var zhCatalog = catalog{
 	"reissue_failed":      "重签任务未能开始。",
 	"reconfigure_btn":     "重新配置服务器",
 	"reconfigure_note":    "域名、DNS 凭证、证书签发商（CA）与 ACME 邮箱。写入新配置后服务器会自动重启。",
+
+	// 备份页。
+	"nav_backups":          "备份",
+	"title_backups":        "备份",
+	"backups_intro":        "一键在线备份 SQLite 数据库（VACUUM INTO——一致性快照，不中断服务）。可通过浏览器下载快照，将其带离服务器。",
+	"backups_create":       "创建备份",
+	"backups_download":     "下载",
+	"backups_created":      "备份已创建：",
+	"backups_failed":       "备份创建失败。",
+	"backups_empty":        "暂无备份。",
+	"backups_retention":    "最多保留最近 5 份备份——创建新备份时会自动删除最旧的一份。",
+	"backups_restore_note": "恢复步骤见部署文档的「备份与恢复」（docs/deploy.md）。",
+	"th_backup_file":       "文件",
+	"th_backup_size":       "大小",
+
+	// 设置页：关于块与更新检查。
+	"about_h":           "关于",
+	"settings_config_h": "配置",
+	"sum_version":       "版本",
+	"sum_schema":        "数据库 schema 版本",
+	"update_check_btn":  "检查新版本",
+	"update_check_note": "检查是尽力而为：它会请求 GitHub 的 releases API，离线或受限网络下会失败。",
 }
 
 // jsKeys are the catalog keys the page scripts need on every page
@@ -672,6 +716,7 @@ var jsKeys = []string{
 	"phase_failed", "th_last_error", "expiry_on", "retry",
 	"failed_restart_hint", "next_retry_n", "badge_staging", "js_reissue_ok", "js_reissue_forced",
 	"js_rel_now", "js_rel_ago", "js_rel_in", "js_rel_s", "js_rel_m", "js_rel_h", "js_rel_d",
+	"js_up_to_date", "js_update_available", "js_update_check_failed",
 }
 
 // extraJsEn / extraJsZh are the JS-only strings (not needed
@@ -699,6 +744,9 @@ var (
 		"js_rel_m":               "%sm",
 		"js_rel_h":               "%sh",
 		"js_rel_d":               "%sd",
+		"js_up_to_date":          "Up to date.",
+		"js_update_available":    "New version %s available",
+		"js_update_check_failed": "Update check failed (offline or rate-limited).",
 	}
 	extraJsZh = catalog{
 		"js_copy":                "复制",
@@ -721,6 +769,9 @@ var (
 		"js_rel_m":               "%s分钟",
 		"js_rel_h":               "%s小时",
 		"js_rel_d":               "%s天",
+		"js_up_to_date":          "已是最新版本。",
+		"js_update_available":    "发现新版本 %s",
+		"js_update_check_failed": "检查失败（离线或请求受限）。",
 	}
 )
 

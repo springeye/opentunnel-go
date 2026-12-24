@@ -37,6 +37,12 @@ import (
 	"github.com/springeye/opentunnel-go/internal/store"
 )
 
+// version is stamped at release build time via
+// -ldflags "-X main.version=<tag>" (the release workflow passes
+// GITHUB_REF_NAME, the Dockerfile its VERSION build arg); plain
+// builds report "dev". The admin console's Settings page shows it.
+var version = "dev"
+
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "reset" {
 		os.Exit(runReset(os.Args[2:], os.Stdin, os.Stdout))
@@ -263,6 +269,8 @@ func run() error {
 			Ring:         ring,
 			Domain:       cfg.Domain,
 			ConfigFile:   cfg.ConfigFilePath,
+			DatabaseFile: cfg.DatabaseFile,
+			Version:      version,
 			Issuer:       cfg.Issuer,
 			ACMEURL:      cfg.ACMEURL,
 			DNSProvider:  cfg.DNSProvider,

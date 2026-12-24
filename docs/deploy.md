@@ -535,7 +535,26 @@ account key (a P-256 JWK generated on first use when
   renew them (a fresh database starts a fresh ACME account). Back up
   regularly.
 
-### Backup (online, no downtime)
+### Backup (one click in the admin console — the primary path)
+
+Sign in to the admin console as an **admin** and open **Backups**
+(`/backups`): click **Create backup** and the server takes a
+consistent online snapshot of the database (`VACUUM INTO`, no
+downtime) into `data/backups/<timestamp>-opentunnel.db`,
+then lists it with a **Download** link — take the file off the
+server through your browser. At most the most recent **5** snapshots
+are kept (creating a new one deletes the oldest). This is the
+recommended path: no shell, no extra containers, works on any NAS
+with a browser.
+
+Keep the output directory (and every downloaded snapshot) out of any
+public or synced location — a leaked database means a leaked ACME
+account key (see the warning above).
+
+### Backup (server-side script — the alternative for cron jobs)
+
+For scheduled or fully unattended backups, the server-side script
+still exists:
 
 ```sh
 scripts/backup.sh          # writes data-backups/<timestamp>-opentunnel.db
@@ -543,7 +562,8 @@ scripts/backup.sh          # writes data-backups/<timestamp>-opentunnel.db
 
 The script uses sqlite3's `.backup` command in a temporary container,
 so the snapshot is consistent even while the server is writing (WAL).
-Keep the output directory out of any public or synced location.
+Prefer the console's Backups page for everyday use; use this when a
+cron job must take the snapshot without anyone clicking a button.
 
 ### Restore
 
@@ -579,6 +599,11 @@ output).
 
 ## Upgrading and rolling back
 
+The Settings page of the admin console can **check for a new
+version** (best-effort query of the GitHub releases API); the upgrade
+action itself is still performed on the server, following the steps
+below.
+
 Versioning: every release tag publishes an image at
 `ghcr.io/springeye/opentunnel-go:<tag>` (plus a moving
 `:latest`). `docker-compose.prod.yml` references `:latest` by default;
@@ -593,6 +618,7 @@ source, tag your build with the same name:
 ```sh
 # 1. Back up first — mandatory. The upgrade may apply SQLite schema
 #    migrations, and the backup is the only rollback path for the data.
+#    Either click Create backup on the console's Backups page or run:
 scripts/backup.sh
 
 # 2. Move to the new version: bump the pinned tag in the compose file
@@ -731,8 +757,11 @@ procedure, including the mandatory pre-upgrade backup, is in
 schema migrations apply automatically on startup and are forward-only.
 
 **How do I back up?**
-`scripts/backup.sh` takes a consistent online snapshot into
-`data-backups/` (no downtime) — details and restore steps in
+Primary path: the admin console's **Backups** page — one click takes
+an online snapshot, downloadable through the browser (no downtime,
+the newest 5 are kept). Alternative: `scripts/backup.sh` takes a
+consistent online snapshot into
+`data-backups/` — details and restore steps in
 [Backups and restore](#backups-and-restore). Everything persistent
 lives in `./data/`.
 
