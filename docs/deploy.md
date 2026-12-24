@@ -25,6 +25,15 @@ Apply writes `data/config.json` and the server restarts itself; the
 `/setup/status` page shows the certificate being issued and, once
 ready, its expiry.
 
+**Testing tip:** tick "use the Let's Encrypt test environment" on the
+email step to issue against the Let's Encrypt **staging** directory —
+its rate limits are generous, so retrying a flaky DNS setup is
+painless, but the certificates are not trusted by browsers. Switching
+to production afterwards means re-applying the configuration (the
+wizard rewrites `data/config.json`) and re-issuing the certificates.
+While staging applies, the status page badges it as a test
+environment.
+
 ### With environment variables (the classic path)
 
 ```sh

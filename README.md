@@ -144,6 +144,30 @@ DNS_HOOK=/usr/local/bin/dns-hook \
 - `ISSUER=local` keeps signing everything with the insecure local
   test CA — for development and the end-to-end smoke test only.
 
+#### Let's Encrypt staging
+
+For debugging, start against Let's Encrypt's staging directory — its
+rate limits are generous and nothing real is at stake, but the
+certificates are **not trusted by browsers**:
+
+```sh
+ISSUER=acme \
+ACME_URL=https://acme-staging-v02.api.letsencrypt.org/directory \
+ACME_EMAIL=you@example.com \
+DNS_PROVIDER=cloudflare \
+CLOUDFLARE_ZONE_ID=your-zone-id \
+CLOUDFLARE_API_TOKEN=your-token \
+./opentunnel-server
+```
+
+The web setup wizard has the same option — a checkbox on the email
+step ("use the Let's Encrypt test environment") that writes
+`acme_url` into `data/config.json`; the setup status page and the
+console badge the state as staging while it applies. Switching
+between staging and production means rewriting the configuration
+(the wizard re-applies it) and re-issuing: an account and certificates
+from one directory are not valid in the other.
+
 ### CSR requirements
 
 A certificate bind's CSR must satisfy the provisioning-key rules of

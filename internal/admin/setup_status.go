@@ -129,7 +129,7 @@ func (s *Server) handleSetupStatus(w http.ResponseWriter, r *http.Request) {
 		"Expiry":    phase.Expiry,
 		"Pending":   phase.Pending,
 		"LastError": phase.LastError,
-		"Directory": phase.Directory,
+		"Staging":   phase.Directory == "staging",
 	})
 }
 

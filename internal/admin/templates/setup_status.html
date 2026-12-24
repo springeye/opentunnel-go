@@ -2,6 +2,7 @@
 {{template "head" .}}
 <div class="login-card">
   <h1>{{call $.Layout.Tr "setup_status_h"}}</h1>
+  {{if .Staging}}<p><span class="badge warn">{{call $.Layout.Tr "badge_staging"}}</span></p>{{end}}
   {{if eq .Phase "restarting"}}
   <p>{{call $.Layout.Tr "phase_restarting"}}…</p>
   {{else if eq .Phase "ready"}}

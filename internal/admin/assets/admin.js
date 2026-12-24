@@ -132,6 +132,14 @@
       });
       detail.textContent = "";
       actions.textContent = "";
+      var staging = data && data.directory === "staging";
+      if (staging) {
+        var badge = document.createElement("span");
+        badge.className = "badge warn";
+        badge.textContent = tr("badge_staging");
+        detail.appendChild(badge);
+        detail.appendChild(document.createTextNode(" "));
+      }
       var cause = errText(data);
       if (phase === "ready") {
         var link = document.createElement("a");
@@ -140,7 +148,7 @@
         link.textContent = tr("status_sign_in");
         actions.appendChild(link);
       } else if (failed) {
-        detail.textContent = tr("phase_failed") + (cause ? " — " + cause : "");
+        detail.appendChild(document.createTextNode(tr("phase_failed") + (cause ? " — " + cause : "")));
         var hint = document.createElement("p");
         hint.className = "empty";
         hint.textContent = tr("failed_restart_hint");
@@ -153,9 +161,10 @@
         actions.appendChild(retry);
         stopped = true; // terminal: no further polling
       } else if (phase === "issuing") {
-        detail.textContent = tr("phase_issuing") + (cause ? " — " + cause : "");
+        var line = tr("phase_issuing") + (cause ? " — " + cause : "");
         var when = retryIn(data);
-        if (when) detail.textContent += " (" + when + ")";
+        if (when) line += " (" + when + ")";
+        detail.appendChild(document.createTextNode(line));
       }
     }
 

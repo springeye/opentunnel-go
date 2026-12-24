@@ -248,6 +248,7 @@ var enCatalog = catalog{
 	// Setup: email.
 	"setup_email_h":     "ACME contact email",
 	"setup_email_intro": "Certificate expiry notices are sent to this address.",
+	"label_staging":     "Use the Let's Encrypt test environment (staging — certificates are not trusted by browsers; for debugging)",
 	"next_confirm":      "Next: review",
 	"err_email":         "enter the ACME contact email",
 
@@ -261,6 +262,9 @@ var enCatalog = catalog{
 	"issuer_acme":         "ACME (Let's Encrypt by default)",
 	"sum_dns":             "DNS provider",
 	"sum_email":           "ACME email",
+	"sum_directory":       "ACME directory",
+	"directory_staging":   "Let's Encrypt staging (test)",
+	"directory_production": "Let's Encrypt production",
 	"set":                 "set",
 	"unset":               "(empty)",
 
@@ -283,7 +287,9 @@ var enCatalog = catalog{
 	"auto_reload":        "This page updates automatically.",
 	"setup_log_h":        "Issuance log",
 	"setup_log_follow":   "Follow",
-	"failed_restart_hint": "Issuance gave up. Restart the server container to try again; the cause is in the log below.",
+	"badge_staging":        "staging (test)",
+	"failed_restart_hint":  "Issuance gave up. Restart the server container to try again; the cause is in the log below.",
+	"next_retry_n":         "next attempt in %s",
 
 	// Forbidden.
 	"forbidden_h":    "403 — not allowed",
@@ -501,6 +507,7 @@ var zhCatalog = catalog{
 
 	"setup_email_h":     "ACME 联系邮箱",
 	"setup_email_intro": "证书到期提醒将发送到该邮箱。",
+	"label_staging":     "使用 Let's Encrypt 测试环境（staging，证书不被浏览器信任，仅用于调试）",
 	"next_confirm":      "下一步：确认",
 	"err_email":         "请输入 ACME 联系邮箱",
 
@@ -513,6 +520,9 @@ var zhCatalog = catalog{
 	"issuer_acme":         "ACME（默认 Let's Encrypt）",
 	"sum_dns":             "DNS 服务商",
 	"sum_email":           "ACME 邮箱",
+	"sum_directory":       "ACME 环境",
+	"directory_staging":   "Let's Encrypt 测试环境（staging）",
+	"directory_production": "Let's Encrypt 生产环境",
 	"set":                 "已设置",
 	"unset":               "（空）",
 
@@ -534,7 +544,9 @@ var zhCatalog = catalog{
 	"auto_reload":        "本页面自动更新。",
 	"setup_log_h":        "签发日志",
 	"setup_log_follow":   "跟随滚动",
+	"badge_staging":       "测试环境",
 	"failed_restart_hint": "签发已放弃。请重启服务器容器重试，原因见下方日志。",
+	"next_retry_n":        "%s后重试",
 
 	"forbidden_h":    "403——没有权限",
 	"forbidden_body": "当前账户角色（%s）无权执行此操作。如需更高权限请联系管理员。",
@@ -550,7 +562,7 @@ var jsKeys = []string{
 	"js_renew_ok", "js_renew_err", "js_reconnecting", "js_setup_refresh",
 	"phase_saved", "phase_restarting", "phase_issuing", "phase_ready",
 	"phase_failed", "th_last_error", "expiry_on", "retry",
-	"failed_restart_hint", "next_retry_n",
+	"failed_restart_hint", "next_retry_n", "badge_staging",
 }
 
 // extraJsEn / extraJsZh are the JS-only strings (not needed

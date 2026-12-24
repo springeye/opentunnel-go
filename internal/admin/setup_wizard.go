@@ -73,6 +73,10 @@ var providerFields = map[string][]credField{
 // providerNames is the dropdown order.
 var providerNames = []string{"cloudflare", "dnspod", "aliyun", "route53", "huawei", "exec"}
 
+// letsEncryptStagingDirectory is the ACME directory the wizard writes
+// when the operator asks for the test environment.
+const letsEncryptStagingDirectory = "https://acme-staging-v02.api.letsencrypt.org/directory"
+
 // wizard returns the session's wizard state, or an empty one.
 func (s *Server) wizard(r *http.Request) *wizardState {
 	if sess := s.session(r); sess != nil {
@@ -193,11 +197,12 @@ func (s *Server) handleSetupEmail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.render(w, http.StatusOK, "setup_email.html", map[string]any{
-		"Layout": s.baseFor(r, s.tr(r, "setup_email_h"), "/setup/email"),
-		"Step":   3,
-		"CSRF":   s.session(r).csrf,
-		"Email":  wiz.Email,
-		"Error":  s.trSafe(r, r.URL.Query().Get("error")),
+		"Layout":  s.baseFor(r, s.tr(r, "setup_email_h"), "/setup/email"),
+		"Step":    3,
+		"CSRF":    s.session(r).csrf,
+		"Email":   wiz.Email,
+		"Staging": wiz.Staging,
+		"Error":   s.trSafe(r, r.URL.Query().Get("error")),
 	})
 }
 
@@ -208,7 +213,9 @@ func (s *Server) handleSetupEmailPost(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/setup/email?error=err_email", http.StatusSeeOther)
 		return
 	}
-	s.wizard(r).Email = email
+	wiz := s.wizard(r)
+	wiz.Email = email
+	wiz.Staging = r.FormValue("staging") == "1"
 	http.Redirect(w, r, "/setup/confirm", http.StatusSeeOther)
 }
 
@@ -226,8 +233,12 @@ func (s *Server) handleSetupConfirm(w http.ResponseWriter, r *http.Request) {
 	rows := []summaryRow{
 		{s.tr(r, "sum_domain"), wiz.Domain},
 		{s.tr(r, "sum_issuer"), s.tr(r, "issuer_acme")},
+		{s.tr(r, "sum_directory"), s.tr(r, "directory_production")},
 		{s.tr(r, "sum_dns"), wiz.Provider},
 		{s.tr(r, "sum_email"), wiz.Email},
+	}
+	if wiz.Staging {
+		rows[2].Value = s.tr(r, "directory_staging")
 	}
 	// The credential fields in a stable order, values masked.
 	defs := append([]credField{}, providerFields[wiz.Provider]...)
@@ -269,6 +280,11 @@ func (s *Server) handleSetupApply(w http.ResponseWriter, r *http.Request) {
 		Domain:      wiz.Domain,
 		ACMEEmail:   wiz.Email,
 		DNSProvider: wiz.Provider,
+	}
+	if wiz.Staging {
+		// Let's Encrypt's staging directory: generous rate limits, but
+		// the certificates are not browser-trusted (debugging only).
+		fc.ACMEURL = letsEncryptStagingDirectory
 	}
 	for _, def := range providerFields[wiz.Provider] {
 		value := wiz.Fields[def.Form]

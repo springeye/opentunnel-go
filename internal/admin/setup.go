@@ -22,6 +22,9 @@ type wizardState struct {
 	Provider string
 	Fields   map[string]string
 	Email    string
+	// Staging issues against Let's Encrypt's staging directory
+	// (written as acme_url in the config file).
+	Staging bool
 }
 
 // setupClosed answers 404 once any account exists: /setup is a
