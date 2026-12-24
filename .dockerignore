@@ -1,0 +1,36 @@
+# Version control and local metadata
+.git/
+.github/
+.scratch/
+.task/
+AGENTS.md
+AGENTS.local.md
+docs/*.zh-CN.md
+README.zh-CN.md
+
+# Runtime data: contains the local CA private key and the database.
+# NEVER let this reach a build context or an image.
+data/
+
+# End-to-end artifacts (official CLI binary, downloads, helpers)
+e2e/
+
+# Build output
+dist/
+out/
+
+# Logs
+*.log
+
+# Databases (defense in depth; they belong under data/ but keep it explicit)
+*.db
+*.db-wal
+*.db-shm
+
+# Local environment and secrets
+.env
+.env.*
+.admin-token.txt
+
+# Local compose overrides
+docker-compose.override.yml

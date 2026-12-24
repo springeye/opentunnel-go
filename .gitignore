@@ -22,6 +22,9 @@ e2e/opentunnel-*
 # Session scratch
 .scratch/
 
+# Private local instructions (not committed)
+AGENTS.local.md
+
 # Local debug artifacts
 .admin-token.txt
 debug.log

@@ -14,63 +14,40 @@ The protocol source of truth is the upstream `docs/protocol.md`.
 
 - Go 1.27, stdlib only (no testify; tests use plain `testing`).
 - SQLite via `modernc.org/sqlite` (pure Go, CGO disabled).
-- Container toolchain: **docker** (Microsoft WSL containers CLI) +
-  **docker compose**; multi-stage builds; all Go tooling runs in containers.
-  This machine has **no docker/kiri** — never use docker commands.
+- Docker / Docker Compose for builds and deployment; multi-stage builds.
 
-## Container-only development convention
+## Development with containers
 
-The host has **no Go toolchain**. Never run `go` on the host; everything goes
-through **docker** / **docker compose**.
-
-> Note on the CLI: the machine has two `docker.exe` binaries. The real CLI is
-> `C:\Program Files\WSL\docker.exe` (no compose support);
-> `~/.local/bin/docker.exe` is a wrapper that also handles `docker compose`.
-> Interactive shells reach the wrapper via a pwsh profile function, but
-> agent/tool harnesses run with `-NoProfile` where the function does not
-> exist and PATH resolves to the real `docker.exe`. Therefore **always invoke
-> compose as the standalone `docker compose` command** (or
-> `& "$env:USERPROFILE\.local\bin\docker.exe" compose ...`); never bare
-> `docker compose` in scripts or agent sessions.
-
-Verified standard commands (docker 3.0.5 / docker compose 0.7.2):
+Build and test inside containers; a standard toolchain works as follows:
 
 ```sh
-# Image build (base images must exist locally first, see network notes;
-# the Dockerfile accepts a GOPROXY build arg — required on this network):
+# Build the image (GOPROXY build arg is optional):
 docker build --build-arg GOPROXY=https://proxy.golang.org,direct -t opentunnel-go:dev .
 
-# Tests/vet: run a long-lived test container (docker compose cannot, see below).
-# One-time setup — named module/build caches so downloads are reused:
+# Tests/vet inside a long-lived test container (named module/build caches
+# so downloads are reused):
 docker volume create opentunnel-go-mod-cache
 docker volume create opentunnel-go-build-cache
-$repo=$PWD.Path
-docker run -d --name opentunnel-test --entrypoint sleep `
-  -v "${repo}:/app" `
-  -v opentunnel-go-mod-cache:/go/pkg/mod `
-  -v opentunnel-go-build-cache:/root/.cache/go-build `
-  -e CGO_ENABLED=0 -e GOPROXY=https://proxy.golang.org,direct -w /app `
+docker run -d --name opentunnel-test --entrypoint sleep \
+  -v "$(pwd):/app" \
+  -v opentunnel-go-mod-cache:/go/pkg/mod \
+  -v opentunnel-go-build-cache:/root/.cache/go-build \
+  -e CGO_ENABLED=0 -e GOPROXY=https://proxy.golang.org,direct -w /app \
   golang:1.27-alpine infinity
 
 docker exec opentunnel-test go vet ./...    # vet
 docker exec opentunnel-test go test ./...   # tests
-docker rm -f opentunnel-test       # when done
+docker rm -f opentunnel-test               # when done
 
 # Run the server (equivalent of the compose `server` service):
-docker run -d --name opentunnel-server `
-  -p 127.0.0.1:8080:8080 -p 127.0.0.1:8443:8443 `
-  -v "${PWD}\data:/data" opentunnel-go:dev
+docker run -d --name opentunnel-server \
+  -p 127.0.0.1:8080:8080 -p 127.0.0.1:8443:8443 \
+  -v "$(pwd)/data:/data" opentunnel-go:dev
 docker logs opentunnel-server               # inspect
-docker rm -f opentunnel-server     # stop
+docker rm -f opentunnel-server             # stop
 ```
 
-**docker compose limitation:** docker compose 0.7.2 validates the *whole*
-compose file before any operation and rejects anonymous volumes
-(`client` service, `/home/ot/.local/share`), so even
-`docker compose up -d test` or `up -d server` fails. That is why the
-canonical commands above are plain `docker run`. `--profile` does not
-bypass the check either. The docker-compose.yml files stay unchanged —
-they remain correct for real docker users.
+`docker-compose.yml` also defines a `test` service for the same purpose.
 
 The admin console is off by default in dev (`ADMIN_LISTEN` defaults to
 `off`; prod compose ships it on `:9090` with 9090 published). To enable
@@ -78,28 +55,6 @@ it in dev, add `-e ADMIN_LISTEN=:9090 -p 127.0.0.1:9090:9090` to the
 `docker run` above; the console listens on container port 9090 and
 authenticates with accounts — the first visit to `/setup` creates the
 admin (M9; there is no ADMIN_TOKEN anymore).
-
-### Network / proxy notes (verified 2026-12)
-
-- Host internet access requires a proxy: `HTTP_PROXY`/`HTTPS_PROXY` =
-  `http://127.0.0.1:8888`.
-- The docker engine does **not** use the host proxy env for docker.io
-  pulls; `host.docker.internal` does not resolve, and the host proxy is
-  not reachable from containers (connection refused) or the VM bridge.
-- **Registry pulls:** docker.io images fail (timeout). Pull from the
-  registry-mirror mirror and retag:
-  ```sh
-  docker pull alpine:3.21
-  docker pull golang:1.27-alpine
-  docker tag alpine:3.21 alpine:3.21
-  docker tag golang:1.27-alpine golang:1.27-alpine
-  ```
-- **ghcr.io pulls work** with the host proxy env set in the shell:
-  `$env:HTTPS_PROXY="http://127.0.0.1:8888"; docker pull ghcr.io/...`.
-- **Containers have direct outbound internet** (no proxy needed):
-  Go modules download fine with `GOPROXY=https://proxy.golang.org,direct`
-  (set as env in the test container / as build arg for `docker build`).
-  proxy.golang.org itself is unreachable directly.
 
 ## Configuration
 
@@ -178,50 +133,25 @@ attempt; doubles per attempt with jitter, capped at an hour; transient
 failures retry until one day after the job was queued, permanent ones
 fail at once, unknown ones three times).
 
-### Pebble tests
+### Pebble tests (CI)
 
-The ACME end-to-end tests run against Pebble with external account
-binding and DNS-01 through pebble-challtestsrv (both images are
-distroless, so the endpoint certificate and the EAB config come from
-the repo: `testdata/pebble-tls-*` and `pebble-config-eab.json`):
+CI starts Pebble and pebble-challtestsrv on the host network and runs
+the ACME end-to-end tests for real (they are gated on `PEBBLE_URL` /
+`CHALLTESTSRV_URL` and skip when the services are absent). The Pebble
+image is distroless: the endpoint certificate and the EAB config come
+from the repo (`testdata/pebble-tls-*`, `pebble-config-eab.json`).
+To reproduce locally, start both containers on a shared network with
+the same files mounted and set `PEBBLE_URL`, `CHALLTESTSRV_URL` and
+`ACME_CA_BUNDLE` before `go test ./internal/acme/ -run TestPebble`.
 
-```sh
-# docker compose --profile does NOT work here (anonymous-volume validation
-# blocks the whole file); start Pebble manually:
-$repo=$PWD.Path
-$env:HTTPS_PROXY="http://127.0.0.1:8888"   # needed to pull the ghcr images once
-docker pull ghcr.io/letsencrypt/pebble:latest
-docker pull ghcr.io/letsencrypt/pebble-challtestsrv:latest
-docker network create opentunnel-acme
-docker run -d --name challtestsrv --network opentunnel-acme `
-  -p 127.0.0.1:8055:8055 --entrypoint /app ghcr.io/letsencrypt/pebble-challtestsrv:latest `
-  -dnsserver :8053 -management :8055 -http01 "" -https01 "" -tlsalpn01 "" -doh ""
-docker run -d --name pebble --network opentunnel-acme `
-  -p 127.0.0.1:14000:14000 `
-  -v "${repo}\pebble-config-eab.json:/test/config/pebble-config-eab.json" `
-  -v "${repo}\testdata\pebble-tls-cert.pem:/certs/pebble-tls-cert.pem" `
-  -v "${repo}\testdata\pebble-tls-key.pem:/certs/pebble-tls-key.pem" `
-  --entrypoint /app ghcr.io/letsencrypt/pebble:latest `
-  -config /test/config/pebble-config-eab.json -dnsserver challtestsrv:8053
+## Documentation languages
 
-# Start the test container as above (Container-only development convention),
-# then join the acme network with aliases matching the compose service names:
-docker network connect --link pebble:pebble --link challtestsrv:challtestsrv `
-  opentunnel-acme opentunnel-test
-docker exec `
-  -e PEBBLE_URL=https://pebble:14000/dir `
-  -e CHALLTESTSRV_URL=http://challtestsrv:8055 `
-  -e ACME_CA_BUNDLE=/app/testdata/pebble-tls-cert.pem `
-  opentunnel-test go test ./internal/acme/ -run TestPebble -count=1 -v
-
-# stop them afterwards
-docker rm -f pebble; docker rm -f challtestsrv
-docker network remove opentunnel-acme
-```
-
-Without `PEBBLE_URL`/`CHALLTESTSRV_URL` set, the tests skip (the
-TEST_DATABASE_URL pattern). CI runs Pebble on the host network and the
-tests execute there too.
+Documentation is bilingual and strictly synced: the English file is the
+source of truth, and every `docs/*.md` has a Chinese counterpart with
+the `.zh-CN.md` suffix (e.g. `docs/deploy.md` / `docs/deploy.zh-CN.md`).
+Sections must correspond one-to-one; when you change an English doc,
+update the matching Chinese file in the same change, and on conflict the
+English text wins.
 
 ## Milestones
 
@@ -241,13 +171,15 @@ tests execute there too.
 | M11       | Settings page (config summary, manual server-certificate reissue via jobs.RequestRenewal), reconfiguration wizard (/reconfigure, prefilled, keep-empty credential merge, domain-change warning), CA presets (LE production/staging, ZeroSSL EAB, custom) with acme_eab_* config fields, admin-gated reconfigure status | done |
 | M12       | Jobs list enrichment (schema v6 directory column, domain column, CA-environment badge, done-job expiry, client-side relative times, expandable full-detail rows, always-on 3s polling with expansion kept) and the tunnel detail page's matching certificate block (shared template define) | done |
 
-## Commits
+## Commits and hygiene
 
 - English Conventional Commits (`feat:`, `fix:`, `docs:`, `ci:`, `chore:`, `refactor:`, `test:`).
-- **Never `git push` without explicit user approval.** No remote is configured in M0.
+- **Never `git push` without explicit user approval.**
 - **Never commit real user information.** Domains, IPs, DNS provider
   names with real accounts, account IDs, keys, tokens, and emails must
   never appear in a commit (including in history). Use environment
   variables or neutral placeholders (`tunnel.example.com`,
   `example-key`) instead. Self-check the diff for such information
   before every commit.
+- Verification gate proportionate to the change: `go vet ./...` and
+  `go test ./...` must pass; run Pebble tests when touching ACME code.
