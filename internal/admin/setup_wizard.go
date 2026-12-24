@@ -272,6 +272,9 @@ func (s *Server) handleSetupApply(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "writing the config file failed: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
+	// Audit the apply without any credential value: provider name and
+	// domain only.
+	s.audit(r.Context(), slog.LevelInfo, "setup apply", s.actorName(r), wiz.Domain, "ok", "provider", wiz.Provider)
 	// The status page (public, marker-gated) survives the restart:
 	// sessions are in-memory and the new process will ask for a fresh
 	// sign-in.
@@ -287,6 +290,7 @@ func (s *Server) handleSetupApply(w http.ResponseWriter, r *http.Request) {
 		// The response is out; re-exec the server with the new
 		// configuration (the restart hook shuts down gracefully
 		// first, so this must run after the response is written).
+		s.audit(r.Context(), slog.LevelInfo, "setup restart", s.actorName(r), wiz.Domain, "triggered")
 		go s.restart()
 	}
 }

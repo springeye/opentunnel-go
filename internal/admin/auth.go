@@ -9,6 +9,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -160,6 +161,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
+	username := r.FormValue("username")
 	attempt := r.FormValue("password")
 	ok := false
 	if user != nil {
@@ -170,6 +172,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		VerifyPassword(attempt, dummyHash)
 	}
 	if !ok {
+		s.audit(r.Context(), slog.LevelWarn, "login", username, "-", "failed")
 		http.Redirect(w, r, "/login?error=1", http.StatusSeeOther)
 		return
 	}
@@ -177,6 +180,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
+	s.audit(r.Context(), slog.LevelInfo, "login", user.Username, "-", "ok")
 	// A sign-in retires the public setup status page.
 	s.clearSetupMarker(r)
 	http.Redirect(w, r, "/", http.StatusSeeOther)

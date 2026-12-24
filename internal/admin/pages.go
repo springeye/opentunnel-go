@@ -281,6 +281,7 @@ func (s *Server) handleTunnelCreate(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
+	s.audit(r.Context(), slog.LevelInfo, "tunnel create", s.actorName(r), created.Info.ID, "ok")
 	s.render(w, http.StatusOK, "tunnel_token.html", map[string]any{
 		"Layout": s.baseFor(r, "Token for "+created.Info.ID, "/tunnel/"+created.Info.ID),
 		"ID":     created.Info.ID,
@@ -311,12 +312,15 @@ func (s *Server) handleTunnelDelete(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if err := s.tunnels.RemoveAdmin(r.Context(), id); err != nil {
 		if errors.Is(err, service.ErrNotFound) {
+			s.audit(r.Context(), slog.LevelInfo, "tunnel delete", s.actorName(r), id, "not found")
 			http.Error(w, "not found", http.StatusNotFound)
 			return
 		}
+		s.audit(r.Context(), slog.LevelWarn, "tunnel delete", s.actorName(r), id, "failed", "err", err)
 		http.Error(w, "delete failed", http.StatusInternalServerError)
 		return
 	}
+	s.audit(r.Context(), slog.LevelInfo, "tunnel delete", s.actorName(r), id, "ok")
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
@@ -326,7 +330,11 @@ func (s *Server) handleTunnelRenew(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if _, err := s.tunnels.StartRenewalFor(r.Context(), id); err != nil {
 		slog.Warn("admin renewal failed", "tunnel", id, "err", err)
+		s.audit(r.Context(), slog.LevelWarn, "tunnel renew", s.actorName(r), id, "failed", "err", err)
+		http.Redirect(w, r, "/tunnel/"+id, http.StatusSeeOther)
+		return
 	}
+	s.audit(r.Context(), slog.LevelInfo, "tunnel renew", s.actorName(r), id, "ok")
 	http.Redirect(w, r, "/tunnel/"+id, http.StatusSeeOther)
 }
 

@@ -3,6 +3,7 @@
 package admin
 
 import (
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -76,6 +77,7 @@ func (s *Server) handleUserCreate(w http.ResponseWriter, r *http.Request) {
 		s.redirectUsers(w, r, err.Error())
 		return
 	}
+	s.audit(r.Context(), slog.LevelInfo, "user create", s.actorName(r), username, "ok", "role", role)
 	http.Redirect(w, r, "/users", http.StatusSeeOther)
 }
 
@@ -91,8 +93,13 @@ func (s *Server) redirectUsers(w http.ResponseWriter, r *http.Request, message s
 func (s *Server) handleUserDelete(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	sess := s.session(r)
+	target, _ := s.store.UserByID(r.Context(), id)
+	targetName := id
+	if target != nil {
+		targetName = target.Username
+	}
 	if sess != nil {
-		if u, err := s.store.UserByID(r.Context(), id); err == nil && u != nil && u.Username == sess.username {
+		if target != nil && target.Username == sess.username {
 			s.redirectUsers(w, r, "you cannot delete your own account")
 			return
 		}
@@ -101,5 +108,6 @@ func (s *Server) handleUserDelete(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "delete failed", http.StatusInternalServerError)
 		return
 	}
+	s.audit(r.Context(), slog.LevelInfo, "user delete", s.actorName(r), targetName, "ok")
 	http.Redirect(w, r, "/users", http.StatusSeeOther)
 }

@@ -17,6 +17,7 @@ import (
 // admin export's records shape), as an attachment download.
 func (s *Server) handleExport(w http.ResponseWriter, r *http.Request) {
 	name := "opentunnel-records-" + time.Now().UTC().Format("20060102") + ".jsonl"
+	s.audit(r.Context(), slog.LevelInfo, "export", s.actorName(r), "records", "ok")
 	w.Header().Set("Content-Type", "application/x-ndjson")
 	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
 	w.WriteHeader(http.StatusOK)

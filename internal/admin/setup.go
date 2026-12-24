@@ -5,6 +5,7 @@
 package admin
 
 import (
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -94,5 +95,6 @@ func (s *Server) handleSetupAccount(w http.ResponseWriter, r *http.Request) {
 	}
 	// Fresh wizard state; the config steps follow (setup_wizard.go).
 	sess.wizard = &wizardState{Fields: map[string]string{}}
+	s.audit(r.Context(), slog.LevelInfo, "setup account", user.Username, user.Username, "ok", "role", RoleAdmin)
 	http.Redirect(w, r, "/setup/domain", http.StatusSeeOther)
 }
