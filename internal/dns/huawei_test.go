@@ -33,7 +33,8 @@ func TestHuaweiCreateTXT(t *testing.T) {
 			io.WriteString(w, `{"recordsets":[{"id":"1","name":"_acme-challenge.example.com.","type":"TXT","records":["another"]}]}`)
 		case "POST":
 			if !strings.Contains(string(body), `"records":["\"the value\""]`) ||
-				!strings.Contains(string(body), `"_acme-challenge.example.com."`) {
+				!strings.Contains(string(body), `"_acme-challenge.example.com."`) ||
+				!strings.Contains(string(body), `"ttl":300`) {
 				t.Errorf("create body = %s", body)
 			}
 			io.WriteString(w, `{"id":"42","name":"_acme-challenge.example.com.","type":"TXT","records":["\"the value\""]}`)

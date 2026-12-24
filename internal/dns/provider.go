@@ -39,7 +39,8 @@ const deleteTries = 4
 // exists, delete if it is gone.
 type Provider interface {
 	// CreateTXT creates a TXT record name (a full name,
-	// _acme-challenge.<host>) with value, TTL 60. A record that
+	// _acme-challenge.<host>) with value at a short TTL within each
+	// provider's plan limits. A record that
 	// already exists with that value (left by an interrupted attempt)
 	// is used as is, and deleted afterwards like a created one.
 	CreateTXT(name, value string) (TxtRecord, error)

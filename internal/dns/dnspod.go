@@ -191,7 +191,11 @@ func (d *dnspod) CreateTXT(name, value string) (TxtRecord, error) {
 		"record_type":    {"TXT"},
 		"record_line_id": {"0"},
 		"value":          {value},
-		"ttl":            {"60"},
+		// DNSPod's free plan rejects TTLs below 600 (status 32, "the
+		// record's TTL value is out of range"); 600 is the loosest
+		// universally usable floor, sent explicitly so paid plans
+		// behave identically.
+		"ttl":            {"600"},
 	})
 	if err != nil {
 		return TxtRecord{}, err

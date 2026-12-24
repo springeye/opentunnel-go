@@ -71,7 +71,8 @@ func TestAliyunCreateTXT(t *testing.T) {
 				`{"RecordId":"1","RR":"_acme-challenge.tunnel","Type":"TXT","Value":"another"}]}}`)
 		case "AddDomainRecord":
 			if r.Form.Get("DomainName") != "example.com" || r.Form.Get("RR") != "_acme-challenge.tunnel" ||
-				r.Form.Get("Type") != "TXT" || r.Form.Get("Value") != "the value" {
+				r.Form.Get("Type") != "TXT" || r.Form.Get("Value") != "the value" ||
+				r.Form.Get("TTL") != "600" {
 				t.Errorf("add form = %v", r.Form)
 			}
 			fmt.Fprint(w, `{"RecordId":"42","RequestId":"r"}`)

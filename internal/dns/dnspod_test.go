@@ -51,7 +51,7 @@ func TestDNSPodCreateTXT(t *testing.T) {
 		case "Record.Create":
 			if form.Get("domain") != "example.com" || form.Get("sub_domain") != "_acme-challenge.tunnel" ||
 				form.Get("record_type") != "TXT" || form.Get("record_line_id") != "0" ||
-				form.Get("value") != "the value" || form.Get("ttl") != "60" {
+				form.Get("value") != "the value" || form.Get("ttl") != "600" {
 				t.Errorf("create form = %v", form)
 			}
 			fmt.Fprint(w, `{`+okStatus+`,"record":{"id":"42","name":"_acme-challenge","status":"enable"}}`)

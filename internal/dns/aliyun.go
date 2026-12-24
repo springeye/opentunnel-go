@@ -225,7 +225,9 @@ func (a *aliyun) CreateTXT(name, value string) (TxtRecord, error) {
 		"RR":         {sub},
 		"Type":       {"TXT"},
 		"Value":      {value},
-		"TTL":        {"60"},
+		// Aliyun's free plan rejects TTLs below 600; 600 is its
+		// documented default and a safe floor for every plan.
+		"TTL":        {"600"},
 	})
 	if err != nil {
 		return TxtRecord{}, err
