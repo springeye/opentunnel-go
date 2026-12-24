@@ -109,11 +109,15 @@ the progress page (saved → restarting → issuing → ready/failed).
 
 The email & CA step doubles as the **certificate-authority switch**:
 the preset dropdown covers Let's Encrypt production and staging,
-**ZeroSSL** (paste the EAB Key ID and HMAC key from the ZeroSSL
-console, Dashboard → Developers → ACME; the directory URL is set
-automatically) and any custom ACME directory. Switching CAs
-re-registers the ACME account with the new directory on restart;
-existing certificates stay valid, renewals go through the new CA.
+**Google Trust Services** (production and test), **ZeroSSL** (paste
+the EAB Key ID and HMAC key from the ZeroSSL console, Dashboard →
+Developers → ACME) and **SSL.com** — the latter three all require
+external account binding (GTS's EAB credentials come free via
+`gcloud publicca`; SSL.com is a paid CA) — plus any custom ACME
+directory; every preset sets the directory URL automatically.
+Switching CAs re-registers the ACME account with the new directory
+on restart; existing certificates stay valid, renewals go through
+the new CA.
 
 **Changing the domain** invalidates every existing tunnel hostname —
 tunnels live under `<random>.<domain>`, so the old hostnames and
@@ -128,6 +132,12 @@ queue and never interrupts serving: the old certificate stays live
 until the new one is installed.
 
 ### With environment variables (the classic path)
+
+This is the **alternative path** — for automation, unattended
+installs and temporary overrides. The primary path is the browser
+wizard above (three-step deployment, then Settings → Reconfigure);
+the wizard writes `data/config.json`, and the explicitly set
+variables below override it.
 
 ```sh
 # 1. Build and start (add --build when building from source)
@@ -429,7 +439,9 @@ real domain) — development and trials only.
 
 `DNS_PROVIDER` picks the provider; its credentials come from the
 environment (each has matching CLI flags, see
-[configuration.md](configuration.md)). Where the credentials come
+[configuration.md](configuration.md)). The setup wizard collects the
+same credentials in the browser, one field per variable — see its
+DNS-provider step. Where the credentials come
 from, in one line each:
 
 - `cloudflare`: `CLOUDFLARE_ZONE_ID` + `CLOUDFLARE_API_TOKEN` — the
@@ -598,7 +610,8 @@ docker compose -f docker-compose.prod.yml logs -f server
 
 The store uses versioned migrations (`internal/store/store.go`): a
 `schema_migrations` table records the applied version, and every start
-applies pending migrations in order (versions 1–5 exist today; all
+applies pending migrations in order (versions 1–6 exist today; version 6 added the certificate jobs'
+directory column; all
 have been additive — new tables/columns, no rewrites). Reopening an
 already-migrated database is a no-op. Migrations are **forward-only**:
 there are no down migrations. Rollback of the binary after a schema

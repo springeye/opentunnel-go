@@ -12,6 +12,25 @@ config 文件中的非空值 > 内置默认值。config 文件只保存向导收
 directory/EAB 字段、admin 监听地址）；因为保存 DNS 凭证，文件权限
 为 0600。
 
+## 配置是如何生效的
+
+配置通过三条链路进入服务端，按推荐程度排序：
+
+1. **Web 向导（推荐）。** 首次访问的 setup 向导与之后的
+   **Settings → Reconfigure the server** 在浏览器里收集全部配置——
+   域名、CA 预设、DNS provider 及凭证、ACME 邮箱——并写入
+   `data/config.json`（见
+   [admin-console.zh-CN.md](admin-console.zh-CN.md)）。全程无需
+   shell。
+2. **`config.json`。** 向导的产物。启动时填充其中覆盖到的、未被
+   显式设置的条目。
+3. **显式环境变量——覆盖用。** 面向自动化、无人值守安装与临时
+   覆盖：显式设置的变量**优先于** config 文件（见上方优先级规则），
+   因此环境变量会覆盖向导写入的值。
+
+下面的表格是所有变量的完整参考；向导管理的配置组（ACME、DNS
+provider）会标注 Web 控制台在何处配置同一批字段。
+
 ## 通用
 
 | 变量 | 默认值 | 含义 |
@@ -55,6 +74,9 @@ directory/EAB 字段、admin 监听地址）；因为保存 DNS 凭证，文件�
 
 ## ACME（`ISSUER=acme`）
 
+与 Web 向导在邮箱与 CA 步骤配置的字段相同（CA 预设、EAB、联系
+邮箱）——下表是环境变量对照；向导的值写入 `data/config.json`。
+
 | 变量 | 默认值 | 含义 |
 | --- | --- | --- |
 | `ACME_URL` | Let's Encrypt 生产环境（`https://acme-v02.api.letsencrypt.org/directory`） | ACME directory URL |
@@ -69,9 +91,12 @@ directory/EAB 字段、admin 监听地址）；因为保存 DNS 凭证，文件�
 
 ## DNS provider
 
+与 Web 向导在 DNS-provider 步骤配置的字段相同（provider 及凭证，
+按 provider 分别收集）——下表是环境变量对照。
+
 | 变量 | 默认值 | 含义 |
 | --- | --- | --- |
-| `DNS_PROVIDER` | `cloudflare` | `cloudflare`、`dnspod`（已用真实凭证验证）、`aliyun`、`route53`、`huawei`（后四者尚未实测）、`exec`（钩子可执行文件）或 `challtestsrv`（Pebble 测试 DNS） |
+| `DNS_PROVIDER` | `cloudflare` | `cloudflare`、`dnspod`、`aliyun`、`route53`、`huawei`——其中 Cloudflare、Aliyun、Route 53 与 Huawei 尚未实测，DNSPod 已用真实凭证验证（Let's Encrypt 生产环境）——`exec`（钩子可执行文件）或 `challtestsrv`（Pebble 测试 DNS） |
 | `DNS_HOOK` | 未设置 | `exec` 模式：以 `<hook> create|delete <name> <value>` 方式运行的可执行文件 |
 | `CHALLTESTSRV_URL` | 未设置 | `challtestsrv` 模式：pebble-challtestsrv 管理 URL |
 | `CLOUDFLARE_ZONE_ID` / `CLOUDFLARE_API_TOKEN` | 未设置 | Cloudflare provider 必填 |

@@ -58,7 +58,7 @@ go test ./internal/acme/ -run TestPebble -count=1 -v
 上游 `docs/protocol.md` 是线路协议的唯一真源。如果你的改动涉及协议或互操作性：
 
 - 保持实现与官方客户端兼容。
-- 同步更新兼容性向量（`test/` 中的向量套件）。
+- 同步更新兼容性向量（`spec/` 中的向量套件，位于 `spec/vectors/`）。
 - 在 PR 描述中说明偏差（如有）及对应的上游参考。
 
 ## 许可证

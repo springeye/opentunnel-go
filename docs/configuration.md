@@ -13,6 +13,27 @@ defaults. The config file holds only the items the wizard collects
 ACME directory/EAB fields, admin listen address); it is mode 0600
 because it holds DNS credentials.
 
+## How configuration works
+
+Configuration reaches the server through three paths, in the order
+you should prefer them:
+
+1. **The web wizard (recommended).** The setup wizard on first run
+   and **Settings → Reconfigure the server** afterwards collect
+   everything in the browser — domain, CA preset, DNS provider and
+   credentials, ACME email — and write `data/config.json` (see
+   [admin-console.md](admin-console.md)). No shell needed.
+2. **`config.json`.** The wizard's product. On startup it fills every
+   item it covers that was not set explicitly.
+3. **Explicit environment variables — the override path.** For
+   automation, unattended installs and temporary overrides: an
+   explicitly set variable **wins over** the config file (see the
+   priority rule above), so env vars override what the wizard wrote.
+
+The tables below are the complete reference for every variable;
+the wizard-managed groups (ACME, DNS providers) note where the web
+console configures the same fields.
+
 ## General
 
 | Variable | Default | Meaning |
@@ -56,6 +77,10 @@ because it holds DNS credentials.
 
 ## ACME (`ISSUER=acme`)
 
+Same fields the web wizard configures on its email & CA step (CA
+preset, EAB, contact email) — the table below is the env-var override
+reference; the wizard's values land in `data/config.json`.
+
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `ACME_URL` | Let's Encrypt production (`https://acme-v02.api.letsencrypt.org/directory`) | ACME directory URL |
@@ -70,9 +95,13 @@ because it holds DNS credentials.
 
 ## DNS providers
 
+Same fields the web wizard configures on its DNS-provider step
+(provider and credentials, collected per provider) — the table below
+is the env-var override reference.
+
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `DNS_PROVIDER` | `cloudflare` | `cloudflare`, `dnspod` (verified with real credentials), `aliyun`, `route53`, `huawei` (those four LIVE-UNTESTED), `exec` (a hook executable), or `challtestsrv` (Pebble's test DNS) |
+| `DNS_PROVIDER` | `cloudflare` | `cloudflare`, `dnspod`, `aliyun`, `route53`, `huawei` — Cloudflare, Aliyun, Route 53 and Huawei are LIVE-UNTESTED; DNSPod was verified with real credentials (Let's Encrypt production) — `exec` (a hook executable), or `challtestsrv` (Pebble's test DNS) |
 | `DNS_HOOK` | unset | With `exec`: executable run as `<hook> create|delete <name> <value>` |
 | `CHALLTESTSRV_URL` | unset | With `challtestsrv`: pebble-challtestsrv management URL |
 | `CLOUDFLARE_ZONE_ID` / `CLOUDFLARE_API_TOKEN` | unset | Required with the Cloudflare provider |

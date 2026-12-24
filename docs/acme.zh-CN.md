@@ -21,7 +21,7 @@ CLOUDFLARE_API_TOKEN=your-token \
 ```sh
 # ZeroSSL（必须 external account binding）
 ISSUER=acme \
-ACME_URL=https://acme.zerossl.com/v2/DV90 \
+ACME_URL=https://acme.zerossl.com/v2/DigitalCertificateServer \
 ACME_EMAIL=you@example.com \
 ACME_EAB_KID=your-key-id \
 ACME_EAB_HMAC_KEY=your-hmac-key \
@@ -29,6 +29,17 @@ DNS_PROVIDER=exec \
 DNS_HOOK=/usr/local/bin/dns-hook \
 ./opentunnel-server
 ```
+
+**先走浏览器路径：** setup 向导——以及之后的 Settings →
+Reconfigure——在 Web 控制台里完成这里的全部配置：CA 预设、所需
+的 EAB 凭证、DNS provider 及其凭证字段、ACME 联系邮箱，并写入
+`data/config.json`。上面的环境变量是覆盖路径（显式设置的变量
+优先于 config 文件）。CA 预设下拉框覆盖 Let's Encrypt 生产与
+staging、Google Trust Services（生产与测试）、ZeroSSL 与
+SSL.com，directory URL 均自动填好——见
+[admin-console.zh-CN.md](admin-console.zh-CN.md) 与
+[configuration.zh-CN.md](configuration.zh-CN.md)（"配置是如何
+生效的"）。
 
 - ACME 账户密钥是 P-256 私钥 JWK：预先设置 `ACME_ACCOUNT_KEY_JWK`
   可在多次部署间复用同一 CA 账户；不设置则首次使用时自动生成并
@@ -61,7 +72,10 @@ DNS_HOOK=/usr/local/bin/dns-hook \
 ## Let's Encrypt staging
 
 调试时先对 Let's Encrypt 的 staging directory 签发——限额宽松，
-没有真实风险，但证书**不被浏览器信任**：
+没有真实风险，但证书**不被浏览器信任**。在向导的邮箱与 CA 步骤
+选择 "Let's Encrypt (staging — test)" 预设：它会把 `acme_url` 写
+进 `data/config.json`，生效期间 setup 状态页和控制台都以 staging
+徽章标注。环境变量对照：
 
 ```sh
 ISSUER=acme \
@@ -73,12 +87,10 @@ CLOUDFLARE_API_TOKEN=your-token \
 ./opentunnel-server
 ```
 
-Web 向导在邮箱与 CA 步骤提供同一选项作为预设（"Let's Encrypt
-(staging — test)"），会把 `acme_url` 写进 `data/config.json`；生效
-期间 setup 状态页和控制台都以 staging 徽章标注。staging 与生产之
-间切换——或经同一下拉框/重新配置向导换成别的 CA（ZeroSSL、自定
-义）——意味着重写配置并重新签发：一个 directory 下注册的账户与
-签发的证书在另一个 directory 无效。
+staging 与生产之间切换——或经同一下拉框/重新配置向导换成别的
+CA（ZeroSSL、Google Trust Services、SSL.com、自定义）——意味着
+重写配置并重新签发：一个 directory 下注册的账户与签发的证书在
+另一个 directory 无效。
 
 ## CSR 要求
 
@@ -105,12 +117,14 @@ ACME 客户端是标准的 RFC 8555 + DNS-01 + 可选 external account
 binding，任何合规 CA 都应可用。已对 Pebble 做端到端验证；下表为
 各公共 CA 免费额度的情况，截至 **2026-12-23**。免费条款会随时间
 变化——请以各 CA 官网为准。自动化测试只覆盖 Pebble；验证真实 CA
-需要域名和 DNS 凭证。
+需要域名和 DNS 凭证。向导的 CA 预设下拉框覆盖 Let's Encrypt
+生产与 staging、Google Trust Services（生产与测试）、ZeroSSL 与
+SSL.com，directory URL 自动填好。
 
 | CA | EAB | 最长有效期 | 备注 |
 | --- | --- | --- | --- |
 | Let's Encrypt | 不需要 | 90 天 | 默认 `ACME_URL`（`https://acme-v02.api.letsencrypt.org/directory`） |
-| ZeroSSL | 需要 | 90 天 | `ACME_URL=https://acme.zerossl.com/v2/DV90` |
+| ZeroSSL | 需要 | 90 天 | `ACME_URL=https://acme.zerossl.com/v2/DigitalCertificateServer` |
 | Google Trust Services | 需要 | 90 天 | `https://dv.acme-v02.api.pki.goog/directory` |
 | Buypass Go SSL | 需要 | 180 天 | `https://api.buypass.com/acme/directory` |
 | ssl.com | 需要 | 90 天 | |

@@ -79,7 +79,8 @@ The upstream `docs/protocol.md` is the source of truth for the wire
 protocol. If your change affects the protocol or interoperability:
 
 - Keep the implementation compatible with the official client.
-- Update the compatibility vectors (`test/` vector suites) to match.
+- Update the compatibility vectors (`spec/` vector suites, under
+  `spec/vectors/`) to match.
 - Explain the deviation (if any) and the upstream reference in the PR
   description.
 

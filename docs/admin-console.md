@@ -108,8 +108,15 @@ a **CA preset dropdown**:
 | --- | --- |
 | Let's Encrypt (production) — default | clears `acme_url` / EAB |
 | Let's Encrypt (staging — test) | `acme_url` = the LE staging directory |
-| ZeroSSL | `acme_url` = ZeroSSL's ACME directory, requires **EAB Key ID** + **EAB HMAC key** (generate them in the ZeroSSL console under Dashboard → Developers → ACME) |
+| Google Trust Services (production) | `acme_url` = GTS's production ACME directory (set automatically); requires the **EAB fieldset** — free credentials via `gcloud publicca` (Public CAs) |
+| Google Trust Services (test) | `acme_url` = GTS's test ACME directory (set automatically); same EAB requirement |
+| ZeroSSL | `acme_url` = ZeroSSL's ACME directory (set automatically), requires **EAB Key ID** + **EAB HMAC key** (generate them in the ZeroSSL console under Dashboard → Developers → ACME) |
+| SSL.com | `acme_url` = SSL.com's ACME directory (set automatically); requires the EAB fieldset (a paid CA) |
 | Custom | your own `acme_url` (https://), EAB optional |
+
+One shared EAB fieldset serves every preset that needs external
+account binding (ZeroSSL, both Google Trust Services presets,
+SSL.com); each shows its own hint.
 
 Switching CAs re-registers the ACME account with the new directory on
 restart (ACME accounts are per directory; the account key is reused,

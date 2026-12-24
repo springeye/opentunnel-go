@@ -91,8 +91,15 @@ amber issuing/pending、红色 failed——以及内联告警）。当前角色�
 | --- | --- |
 | Let's Encrypt (production) — 默认 | 清空 `acme_url` / EAB |
 | Let's Encrypt (staging — test) | `acme_url` = LE staging directory |
-| ZeroSSL | `acme_url` = ZeroSSL 的 ACME directory，需填 **EAB Key ID** + **EAB HMAC key**（在 ZeroSSL 控制台 Dashboard → Developers → ACME 生成） |
+| Google Trust Services (production) | `acme_url` = GTS 生产 ACME directory（自动填好）；需填 **EAB 字段组**——凭证可经 `gcloud publicca`（Public CAs）免费获取 |
+| Google Trust Services (test) | `acme_url` = GTS 测试 ACME directory（自动填好）；同样需要 EAB |
+| ZeroSSL | `acme_url` = ZeroSSL 的 ACME directory（自动填好），需填 **EAB Key ID** + **EAB HMAC key**（在 ZeroSSL 控制台 Dashboard → Developers → ACME 生成） |
+| SSL.com | `acme_url` = SSL.com 的 ACME directory（自动填好）；需填 EAB 字段组（付费 CA） |
 | Custom | 自定义 `acme_url`（https://），EAB 可选 |
+
+所有需要 external account binding 的预设（ZeroSSL、两个 Google
+Trust Services 预设、SSL.com）共用同一组 EAB 字段，各自显示对应
+的提示。
 
 切换 CA 会在重启时向新 directory 重新注册 ACME 账户（ACME 账户按
 directory 区分；账户密钥复用，注册步骤从不跳过）。已有证书仍然

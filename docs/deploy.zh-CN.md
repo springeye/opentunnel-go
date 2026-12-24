@@ -97,11 +97,13 @@ to keep"），机密永不回显，空提交保留已存值。Apply 重写
 页面（saved → restarting → issuing → ready/failed）。
 
 邮箱与 CA 步骤兼任**证书颁发机构切换**：预设下拉框覆盖 Let's
-Encrypt 生产与 staging、**ZeroSSL**（粘贴 ZeroSSL 控制台
-Dashboard → Developers → ACME 生成的 EAB Key ID 与 HMAC key；
-directory URL 自动填好）以及任意自定义 ACME directory。切换 CA 会
-在重启时向新 directory 重新注册 ACME 账户；已有证书仍有效，续期
-改走新 CA。
+Encrypt 生产与 staging、**Google Trust Services**（生产与测试）、
+**ZeroSSL**（粘贴 ZeroSSL 控制台 Dashboard → Developers → ACME
+生成的 EAB Key ID 与 HMAC key）与 **SSL.com**——后三者都需要
+external account binding（GTS 的 EAB 凭证可经 `gcloud publicca`
+免费获取；SSL.com 是付费 CA）——以及任意自定义 ACME directory；
+所有预设的 directory URL 均自动填好。切换 CA 会在重启时向新
+directory 重新注册 ACME 账户；已有证书仍有效，续期改走新 CA。
 
 **修改域名**会使所有既有隧道主机名失效——隧道位于
 `<random>.<domain>` 之下，旧主机名及其 DNS 记录不再生效。既有
@@ -114,6 +116,10 @@ certificate now** 按钮（仅 `ISSUER=acme`）——切换 CA 或证书被吊�
 证书安装到位。
 
 ### 用环境变量（传统路径）
+
+这是**备选路径**——面向自动化、无人值守安装与临时覆盖。主路径是
+上文的浏览器向导（三步部署，之后 Settings → Reconfigure）：向导
+写入 `data/config.json`，下面显式设置的变量会覆盖它。
 
 ```sh
 # 1. 构建并启动（源码构建时加 --build）
@@ -382,7 +388,9 @@ opentunnel --ca-cert data/local-ca.pem route add 4096
 ## DNS provider 凭据
 
 `DNS_PROVIDER` 选择 provider；凭据来自环境变量（各自有对应 CLI
-flag，见 [configuration.zh-CN.md](configuration.zh-CN.md)）。凭据
+flag，见 [configuration.zh-CN.md](configuration.zh-CN.md)）。setup
+向导在浏览器里收集同样的凭据——每个变量对应一个输入框，见其
+DNS-provider 步骤。凭据
 从哪来，每个一句话：
 
 - `cloudflare`：`CLOUDFLARE_ZONE_ID` + `CLOUDFLARE_API_TOKEN`——
@@ -533,7 +541,8 @@ docker compose -f docker-compose.prod.yml logs -f server
 
 存储层使用带版本的迁移（`internal/store/store.go`）：
 `schema_migrations` 表记录已应用版本，每次启动按序应用未完成的
-迁移（现有版本 1–5；全部是增量式——新表/新列，无重写）。重开已
+迁移（现有版本 1–6；第 6 版为证书任务表新增了 directory 列；
+全部是增量式——新表/新列，无重写）。重开已
 迁移的数据库是空操作。迁移**只向前**：没有 down migration。至今
 二进制回滚没有出过问题，只因迁移都是增量式——旧二进制读新
 schema 对未来迁移不保证可用。这就是第 1 步备份是强制项的原因：

@@ -21,7 +21,7 @@ CLOUDFLARE_API_TOKEN=your-token \
 ```sh
 # ZeroSSL (external account binding required)
 ISSUER=acme \
-ACME_URL=https://acme.zerossl.com/v2/DV90 \
+ACME_URL=https://acme.zerossl.com/v2/DigitalCertificateServer \
 ACME_EMAIL=you@example.com \
 ACME_EAB_KID=your-key-id \
 ACME_EAB_HMAC_KEY=your-hmac-key \
@@ -29,6 +29,18 @@ DNS_PROVIDER=exec \
 DNS_HOOK=/usr/local/bin/dns-hook \
 ./opentunnel-server
 ```
+
+**The browser path comes first:** the setup wizard — and afterwards
+Settings → Reconfigure — configures all of this in the web console:
+the CA preset, its EAB credentials (where required), the DNS provider
+and its credential fields, and the ACME contact email, writing
+`data/config.json`. The environment variables shown above are the
+override path (an explicitly set one wins over the config file). The
+CA preset dropdown covers Let's Encrypt production and staging,
+Google Trust Services (production and test), ZeroSSL and SSL.com,
+each with its directory URL set automatically — see
+[admin-console.md](admin-console.md) and
+[configuration.md](configuration.md) ("How configuration works").
 
 - The ACME account key is a P-256 private JWK: preset
   `ACME_ACCOUNT_KEY_JWK` to keep the same CA account across
@@ -70,7 +82,11 @@ DNS_HOOK=/usr/local/bin/dns-hook \
 
 For debugging, start against Let's Encrypt's staging directory — its
 rate limits are generous and nothing real is at stake, but the
-certificates are **not trusted by browsers**:
+certificates are **not trusted by browsers**. In the wizard, pick
+"Let's Encrypt (staging — test)" on the email & CA step: it writes
+`acme_url` into `data/config.json`, and the setup status page and
+the console badge the state as staging while it applies. The
+environment-variable equivalent:
 
 ```sh
 ISSUER=acme \
@@ -82,11 +98,8 @@ CLOUDFLARE_API_TOKEN=your-token \
 ./opentunnel-server
 ```
 
-The web wizard has the same option as a preset on the email & CA
-step ("Let's Encrypt (staging — test)") that writes `acme_url` into
-`data/config.json`; the setup status page and the console badge the
-state as staging while it applies. Switching between staging and
-production — or to another CA entirely (ZeroSSL, custom) via the same
+Switching between staging and production — or to another CA entirely
+(ZeroSSL, Google Trust Services, SSL.com, custom) via the same
 dropdown or the reconfiguration wizard — means rewriting the
 configuration and re-issuing: an account and certificates from one
 directory are not valid in the other.
@@ -119,12 +132,15 @@ account binding, so any conformant CA should work. Verified against
 Pebble end-to-end; the table below reflects the public CAs' free
 offerings as of **2026-12-23**. Free-tier terms change over time —
 check each CA's site. The automated tests only cover Pebble; using a
-real CA needs a domain and DNS credentials to verify.
+real CA needs a domain and DNS credentials to verify. The wizard's
+CA preset dropdown covers Let's Encrypt production and staging,
+Google Trust Services (production and test), ZeroSSL and SSL.com —
+the directory URL is set automatically.
 
 | CA | EAB | Max validity | Notes |
 | --- | --- | --- | --- |
 | Let's Encrypt | not required | 90 d | Default `ACME_URL` (`https://acme-v02.api.letsencrypt.org/directory`) |
-| ZeroSSL | required | 90 d | `ACME_URL=https://acme.zerossl.com/v2/DV90` |
+| ZeroSSL | required | 90 d | `ACME_URL=https://acme.zerossl.com/v2/DigitalCertificateServer` |
 | Google Trust Services | required | 90 d | `https://dv.acme-v02.api.pki.goog/directory` |
 | Buypass Go SSL | required | 180 d | `https://api.buypass.com/acme/directory` |
 | ssl.com | required | 90 d | |
