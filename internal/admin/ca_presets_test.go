@@ -39,8 +39,8 @@ func TestCAPresetOfRecognizesThePresets(t *testing.T) {
 
 func TestApplyCAChoiceWritesTheNewPresets(t *testing.T) {
 	cases := []struct {
-		ca   string
-		url  string
+		ca  string
+		url string
 	}{
 		{caGTSProduction, gtsProductionDirectory},
 		{caGTSStaging, gtsStagingDirectory},
@@ -48,8 +48,8 @@ func TestApplyCAChoiceWritesTheNewPresets(t *testing.T) {
 	}
 	for _, c := range cases {
 		fc := &config.FileConfig{
-			ACMEURL:       zeroSSLDirectory, // a previous preset's residue
-			ACMEEABKid:    "old-kid",
+			ACMEURL:        zeroSSLDirectory, // a previous preset's residue
+			ACMEEABKid:     "old-kid",
 			ACMEEABHMACKey: "old-hmac",
 		}
 		wiz := &wizardState{CA: c.ca, EABKid: "kid-1", EABHMACKey: "hmac-1"}
@@ -66,8 +66,8 @@ func TestApplyCAChoiceWritesTheNewPresets(t *testing.T) {
 func TestApplyCAChoiceClearsEABResidue(t *testing.T) {
 	for _, ca := range []string{caLEProduction, caLEStaging} {
 		fc := &config.FileConfig{
-			ACMEURL:       zeroSSLDirectory,
-			ACMEEABKid:    "residue-kid",
+			ACMEURL:        zeroSSLDirectory,
+			ACMEEABKid:     "residue-kid",
 			ACMEEABHMACKey: "residue-hmac",
 		}
 		applyCAChoice(fc, &wizardState{CA: ca})

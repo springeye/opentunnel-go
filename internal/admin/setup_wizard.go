@@ -478,20 +478,20 @@ func (s *Server) handleSetupEmail(w http.ResponseWriter, r *http.Request) {
 		hints = append(hints, caHint{CA: name, Hint: s.tr(r, key), Selected: name == ca})
 	}
 	s.render(w, http.StatusOK, "setup_email.html", map[string]any{
-		"Layout":     s.baseFor(r, s.tr(r, "email_ca_h"), wiz.base()+"/email"),
-		"Step":       3,
-		"CSRF":       s.session(r).csrf,
-		"Action":     wiz.base(),
-		"Email":      wiz.Email,
-		"CAs":        cas,
-		"CA":         ca,
-		"EABKid":     eabKid,
-		"EABKey":     eabKey,
-		"EABShown":   caNeedsEAB[ca],
-		"EABName":    s.tr(r, caDisplayName(ca)),
-		"EABHints":   hints,
-		"CustomURL":  customURL,
-		"Error":      s.trSafe(r, r.URL.Query().Get("error")),
+		"Layout":    s.baseFor(r, s.tr(r, "email_ca_h"), wiz.base()+"/email"),
+		"Step":      3,
+		"CSRF":      s.session(r).csrf,
+		"Action":    wiz.base(),
+		"Email":     wiz.Email,
+		"CAs":       cas,
+		"CA":        ca,
+		"EABKid":    eabKid,
+		"EABKey":    eabKey,
+		"EABShown":  caNeedsEAB[ca],
+		"EABName":   s.tr(r, caDisplayName(ca)),
+		"EABHints":  hints,
+		"CustomURL": customURL,
+		"Error":     s.trSafe(r, r.URL.Query().Get("error")),
 	})
 }
 

@@ -222,8 +222,8 @@ func (p *huawei) CreateTXT(name, value string) (TxtRecord, error) {
 		return TxtRecord{Name: name, Value: value, ID: existing.ID}, nil
 	}
 	body, _ := json.Marshal(map[string]any{
-		"name":    strings.TrimSuffix(name, ".") + ".",
-		"type":    "TXT",
+		"name": strings.TrimSuffix(name, ".") + ".",
+		"type": "TXT",
 		// Huawei Cloud's record set TTL floor for free zones is 300
 		// (its documented default); 60 is rejected there.
 		"ttl":     300,

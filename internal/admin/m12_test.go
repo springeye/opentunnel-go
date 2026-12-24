@@ -58,7 +58,7 @@ func TestJobsPageDomainColumnAndBadges(t *testing.T) {
 	// (that moved to the expandable detail).
 	for _, want := range []string{
 		"m12tunnel.localhost", "*.m12tunnel.localhost",
-		"ca-staging", // CA badge class (staging directory)
+		"ca-staging",           // CA badge class (staging directory)
 		`class="rel" data-ms=`, // relative-time field present
 		"job-detail",           // expandable detail row
 		"cert_stg",             // the certificate ID lives in the detail

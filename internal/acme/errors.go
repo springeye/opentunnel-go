@@ -47,17 +47,17 @@ type Class struct {
 // permanentProblems lists ACME problem types no retry fixes (upstream
 // retry.rs PERMANENT_PROBLEMS).
 var permanentProblems = map[string]bool{
-	"rejectedIdentifier":       true,
-	"unsupportedIdentifier":    true,
-	"badCSR":                   true,
-	"caa":                      true,
-	"badSignatureAlgorithm":    true,
-	"badPublicKey":             true,
-	"externalAccountRequired":  true,
-	"accountDoesNotExist":      true,
-	"invalidContact":           true,
-	"unsupportedContact":       true,
-	"malformed":                true,
+	"rejectedIdentifier":      true,
+	"unsupportedIdentifier":   true,
+	"badCSR":                  true,
+	"caa":                     true,
+	"badSignatureAlgorithm":   true,
+	"badPublicKey":            true,
+	"externalAccountRequired": true,
+	"accountDoesNotExist":     true,
+	"invalidContact":          true,
+	"unsupportedContact":      true,
+	"malformed":               true,
 }
 
 var transientProblems = map[string]bool{

@@ -28,9 +28,9 @@ func Tune(conn *net.TCPConn) {
 	}
 	_ = conn.SetKeepAlive(true)
 	_ = conn.SetKeepAliveConfig(net.KeepAliveConfig{
-		Idle:   KeepaliveTime,
+		Idle:     KeepaliveTime,
 		Interval: KeepaliveInterval,
-		Count:  KeepaliveRetries,
+		Count:    KeepaliveRetries,
 	})
 	_ = conn.SetNoDelay(true)
 }

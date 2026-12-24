@@ -318,8 +318,8 @@ func TestAPIDomainTLSHealth(t *testing.T) {
 	// local CA.
 	dialTLS := func() (net.Conn, error) {
 		dialer := tls.Dialer{
-			Config:     &tls.Config{ServerName: testDomain, RootCAs: caPool(t, s.ca), MinVersion: tls.VersionTLS12},
-			NetDialer:  &net.Dialer{Timeout: 5 * time.Second},
+			Config:    &tls.Config{ServerName: testDomain, RootCAs: caPool(t, s.ca), MinVersion: tls.VersionTLS12},
+			NetDialer: &net.Dialer{Timeout: 5 * time.Second},
 		}
 		return dialer.DialContext(t.Context(), "tcp", s.relayAddr)
 	}

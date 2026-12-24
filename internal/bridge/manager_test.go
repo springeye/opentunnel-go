@@ -162,10 +162,10 @@ func expectClose(t *testing.T, c *wsClient, code int, reason string) {
 }
 
 type attachRequest struct {
-	Type    string   `json:"type"`
-	Token   string   `json:"token"`
-	Routes  []string `json:"routes,omitempty"`
-	Client  *struct {
+	Type   string   `json:"type"`
+	Token  string   `json:"token"`
+	Routes []string `json:"routes,omitempty"`
+	Client *struct {
 		Version  string `json:"version"`
 		MaxConns uint64 `json:"max_conns"`
 	} `json:"client,omitempty"`
