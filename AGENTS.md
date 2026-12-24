@@ -239,6 +239,7 @@ tests execute there too.
 | M9        | Account auth (admin/operator/viewer, PBKDF2), web setup wizard writing data/config.json + self-restart, reset user CLI, prod compose admin on :9090 | done |
 | M10       | Admin console i18n (zh-CN/en, cookie + header switch), UI redesign (design-system CSS, sidebar shell), certificate flow feedback (wizard steps, apply progress poller, jobs auto-refresh, toasts), role-gated actions hidden | done |
 | M11       | Settings page (config summary, manual server-certificate reissue via jobs.RequestRenewal), reconfiguration wizard (/reconfigure, prefilled, keep-empty credential merge, domain-change warning), CA presets (LE production/staging, ZeroSSL EAB, custom) with acme_eab_* config fields, admin-gated reconfigure status | done |
+| M12       | Jobs list enrichment (schema v6 directory column, domain column, CA-environment badge, done-job expiry, client-side relative times, expandable full-detail rows, always-on 3s polling with expansion kept) and the tunnel detail page's matching certificate block (shared template define) | done |
 
 ## Commits
 

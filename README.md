@@ -315,7 +315,7 @@ ready/online, amber issuing/pending, red failed — and inline alerts).
 Actions the current role cannot perform are not rendered at all.
 Write operations answer with a toast (green success, red failure with
 the reason) and busy buttons show a spinner; the jobs page refreshes
-itself while issuance jobs are pending.
+itself every few seconds whenever it is open.
 
 ### Settings, reissue and reconfiguration (M11)
 
@@ -401,9 +401,16 @@ What it does:
   live bridges, exactly like the API's `DELETE`).
 - **Create** (`/tunnels/new`): same logic as the API's
   `POST /api/tunnel`; the token is shown **once** on the success page.
-- **Jobs** (`/jobs`): the durable issuance jobs (kind, status,
-  attempts, next run, lease, last error) with the pending count
-  against `ISSUANCE_BACKLOG_LIMIT`.
+- **Jobs** (`/jobs`): the durable issuance jobs — leading with the
+  certificate's domains (the API domain for server jobs), each row
+  badged with the CA environment the job was ordered against
+  (production / staging / ZeroSSL / custom, recorded on the job row
+  since M12), the certificate expiry once issued, and the next retry
+  as a relative time. Clicking a row expands the full error, exact
+  timestamps (created / last attempt / next retry), certificate ID,
+  tunnel ID and attempts. The page refreshes itself every few
+  seconds while open. The tunnel detail page shows the same
+  certificate information through the shared detail block.
 - **Export** (`/export`): every stored record as JSONL — the same
   shape the upstream admin export produces, one `StoredTunnel` per
   line — as an attachment download.
