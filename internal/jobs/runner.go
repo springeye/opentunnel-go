@@ -360,9 +360,18 @@ func (r *Runner) failed(ctx context.Context, job *store.Job, cause error, now in
 	class := acme.Classify(cause)
 	at, retry := acme.NextAttempt(class, attempts, r.retryDelayMS, job.CreatedAtMS, now, jitter())
 	if retry {
-		slog.Info("retrying certificate issuance",
+		// The failure cause belongs in the log: the setup progress
+		// page and the operator's terminal both read it to tell a DNS
+		// mistake from an ACME outage. The first failure is worth the
+		// louder level; later retries of the same cause are routine.
+		level := slog.LevelInfo
+		if attempts == 1 {
+			level = slog.LevelWarn
+		}
+		slog.Log(ctx, level, "retrying certificate issuance",
 			"certificate", job.CertificateID, "attempt", attempts,
-			"permanent", class.Permanent, "transient", class.Transient, "in_ms", at-now)
+			"permanent", class.Permanent, "transient", class.Transient, "in_ms", at-now,
+			"err", reason)
 		_, err := r.store.RetryJob(ctx, job.CertificateID, r.owner, attempts, at, reason, now)
 		return err
 	}
