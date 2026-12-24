@@ -167,7 +167,14 @@ openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 \
 ## Configuration
 
 All configuration is environment variables; matching CLI flags exist and
-win when both are set.
+win when both are set. The setup wizard additionally writes
+`data/config.json` (M9, see the admin console section below).
+
+**Priority** (highest first): explicitly set CLI flags > explicitly set
+environment variables > non-empty values in the config file > built-in
+defaults. The config file holds only the items the wizard collects
+(domain, issuer, ACME email, DNS provider and its credentials, admin
+listen address); it is mode 0600 because it holds DNS credentials.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
@@ -187,8 +194,8 @@ win when both are set.
 | `CREATE_RATE_PER_HOUR` / `CREATE_RATE_BURST` | `30` / `10` | Tunnel creations per client address (IPv6 by /64); `0` disables |
 | `ISSUANCE_RATE_PER_DAY` / `ISSUANCE_RATE_BURST` | `5` / `5` | New certificates (binds with a new CSR) per tunnel; `0` disables |
 | `ISSUANCE_BACKLOG_LIMIT` | `200` | While more pending certificate jobs exist, create and bind answer 503; `0` disables |
-| `ADMIN_LISTEN` | `off` | Admin console listen address; `off` removes the console entirely (see the Admin console section) |
-| `ADMIN_TOKEN` | unset | Admin console login token; required when `ADMIN_LISTEN` is not `off` |
+| `ADMIN_LISTEN` | `off` | Admin console listen address; `off` removes the console entirely (see the Admin console section). Prod compose defaults to `:9090` |
+| `CONFIG_FILE` | `config.json` next to the database file | Setup wizard configuration file (M9) |
 | `LOG_RING_LEVEL` | `info` | Minimum level the admin console's in-memory log ring records (the stderr log follows `LOG_LEVEL` unchanged) |
 | `TRUSTED_PROXY_RANGES` | `off` | CIDRs whose `CF-Connecting-IP` names the client; unset/off trusts none and uses the TCP peer address |
 | `BUFFERED_BYTES_LIMIT` | `268435456` | Bytes of connection data held in memory at once |
@@ -214,25 +221,73 @@ win when both are set.
 
 The server ships a small web management console on its own port.
 `ADMIN_LISTEN` defaults to `off`, and with `off` the console does not
-exist at all — no listener, no routes. Enabling it requires
-`ADMIN_TOKEN`:
+exist at all — no listener, no routes. Production compose defaults to
+`:9090` with the port published; dev compose keeps it off:
 
 ```sh
-ADMIN_LISTEN=:9090 ADMIN_TOKEN=choose-a-long-random-token ./opentunnel-server
+ADMIN_LISTEN=:9090 ./opentunnel-server
 ```
 
-Under Docker Compose, `docker-compose.yml` forwards `ADMIN_LISTEN` and
-`ADMIN_TOKEN` from your shell (both default to off/empty). Set them before
-`docker compose up -d server` (in pwsh:
-`$env:ADMIN_LISTEN=":9090"; $env:ADMIN_TOKEN="choose-a-long-random-token"`);
-the console listens on container port 9090, and compose does not publish
-it — add a `-p 9090:9090` mapping yourself when host access is needed.
+### Accounts and the setup wizard (M9)
 
-Sign in at `http://<host>:9090/login` with the token. The session is a
-random HttpOnly `SameSite=Lax` cookie backed by an in-memory table
-(24 h sliding expiry); every form carries a per-session CSRF token and
-all responses carry `X-Frame-Options: DENY`,
+There is no shared token. The console authenticates with **username +
+password** accounts (PBKDF2-HMAC-SHA256, 210k rounds, random salt;
+minimum length 8) in three roles:
+
+| Role | Permissions |
+| --- | --- |
+| `admin` | everything, including creating and deleting accounts |
+| `operator` | create/delete/renew tunnels; view dashboard, jobs, logs, live monitor, export |
+| `viewer` | read-only (dashboard, jobs, logs, live monitor, export) |
+
+First visit: with **zero accounts**, every console page redirects to
+`/setup`. There you create the first account — it becomes the
+`admin`. Afterwards `/setup` is permanently closed (404) unless every
+account is deleted again.
+
+Right after the account step the **setup wizard** collects (for
+browser-only NAS/panel deployments, no shell needed):
+
+1. the public domain,
+2. the DNS provider (cloudflare / dnspod / aliyun / route53 / huawei
+   / exec) and its credential fields, shown per provider,
+3. the ACME contact email,
+4. a confirmation summary.
+
+Apply writes `data/config.json` (mode 0600) and the server
+**re-executes itself** with the new configuration; the public
+`/setup/status` page then reports the certificate state until it is
+ready (with the expiry). Choosing "Skip" keeps the insecure local
+test CA — `local` needs zero configuration and never uses the wizard.
+
+Under Docker Compose, `docker-compose.yml` forwards `ADMIN_LISTEN`
+from your shell (default off; pwsh:
+`$env:ADMIN_LISTEN=":9090"`); production compose ships it on with
+9090 published.
+
+Sign in at `http://<host>:9090/login`. The session is a random
+HttpOnly `SameSite=Lax` cookie backed by an in-memory table (24 h
+sliding expiry); every form carries a per-session CSRF token and all
+responses carry `X-Frame-Options: DENY`,
 `X-Content-Type-Options: nosniff` and `Cache-Control: no-store`.
+
+### Managing accounts
+
+Admins manage operator/viewer accounts on the `/users` page (no open
+registration). Lost the admin password? Use the CLI inside the
+container (NAS panels usually have a "container command" box):
+
+```sh
+opentunnel-server reset user                # list accounts
+opentunnel-server reset user -yes admin     # delete one account
+opentunnel-server reset user -all -yes      # delete all: wizard reopens
+```
+
+With zero accounts left, the next console visit opens the setup
+wizard and the first registration is the new admin. The command
+shares the SQLite store safely (WAL + busy timeout), but stopping the
+server first (`docker compose stop server`) is the cleanest
+procedure.
 
 <!-- screenshot: placeholder — dashboard at / with the tunnel table and top cards -->
 
@@ -268,7 +323,7 @@ What it does:
   opens/closes, resets by reason (client I/O, visitor stall, idle
   timeout, backlog) and job outcomes.
 
-Keep the port firewalled: the token is the only thing between the
+Keep the port firewalled: the accounts are the only thing between the
 Internet and tunnel administration. The console is served over plain
 HTTP — put it behind a TLS-terminating proxy on a real deployment.
 

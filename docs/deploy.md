@@ -7,6 +7,26 @@ standalone, do not stack the two files).
 
 ## First deployment
 
+Two paths, both browser-first since M9:
+
+### With the setup wizard (recommended, no shell editing)
+
+```sh
+# 1. Build and start — the wizard handles the rest
+docker compose -f docker-compose.prod.yml up -d --build server
+
+# 2. Open http://<host>:9090/ in a browser
+```
+
+The console has no accounts yet, so you land on the **setup wizard**:
+create the admin account (it is the first registration), then fill in
+the domain, the DNS provider with its credentials and the ACME email.
+Apply writes `data/config.json` and the server restarts itself; the
+`/setup/status` page shows the certificate being issued and, once
+ready, its expiry.
+
+### With environment variables (the classic path)
+
 ```sh
 # 1. Build and start
 $env:ISSUER="acme"; $env:ACME_EMAIL="you@example.com"
@@ -17,9 +37,14 @@ docker compose -f docker-compose.prod.yml up -d --build server
 docker compose -f docker-compose.prod.yml logs -f server
 ```
 
+Explicitly set environment variables **win over** `data/config.json`
+(the config file wins over built-in defaults), so env vars and the
+wizard's file can coexist — the file only fills the unset variables.
+
 The ACME DNS-01 challenge is created through the DNS provider
 configured with `DNS_PROVIDER` and its credential variables — see
-"DNS provider credentials" below.
+"DNS provider credentials" below. The wizard's credential fields map
+one to one onto those variables.
 
 ## DNS provider credentials
 
@@ -119,25 +144,38 @@ rule; mode B is simpler and rate limiting is exact.
 
 ## Admin console in production
 
-`ADMIN_LISTEN` defaults to `off` and the console does not exist until
-enabled. If you enable it:
+Production compose ships the console on `:9090` (published) with
+**account login** — no token. The first visit to `/setup` creates the
+admin account and walks through the configuration wizard (see README,
+"Accounts and the setup wizard").
 
-- Generate a long random token: `openssl rand -hex 32`. The server
-  logs a WARN at startup when the token is shorter than 16 characters
-  (it does not refuse to start).
-- Do not expose the console port publicly. Bind it to loopback inside
-  the container (`ADMIN_LISTEN: 127.0.0.1:9090`) and, if host access is
-  needed, publish it as `127.0.0.1:9090:9090` so only local processes
-  reach it; access it through an SSH tunnel otherwise.
+- Keep 9090 firewalled, or publish it as `127.0.0.1:9090:9090` in an
+  override file so only local processes reach it; access it through
+  an SSH tunnel otherwise.
 - The console's own listener is plain HTTP. Terminate TLS in front
   (a reverse proxy such as nginx/Caddy with a certificate) when it is
-  reached over a network, and protect the token like a credential:
-  never commit it, keep it in the environment or a secret store.
+  reached over a network.
+- Accounts: `admin` (everything, user management), `operator` (tunnel
+  operations + all views), `viewer` (read-only). Admins manage them
+  on the `/users` page.
+- **Lost the admin password?** Stop the server (cleanest), then
+  in the container: `opentunnel-server reset user [-all] [-yes]`.
+  With zero accounts the setup wizard reopens and the next
+  registration is the new admin. The reset command shares the SQLite
+  store safely (WAL + busy timeout), so a short overlap with a
+  running server is tolerable, but prefer stop → reset → start.
+- `ADMIN_LISTEN=off` in an override file removes the console
+  entirely.
+- The wizard writes `data/config.json` (mode 0600) — it holds DNS
+  credentials, so treat it like a secret: it is inside `data/`, which
+  the backup section already covers.
 
 ## Backups and restore
 
 Everything persistent lives in `./data/`: the SQLite database
-(`data/opentunnel.db`, WAL mode) and, under `ISSUER=local` only, the local
+(`data/opentunnel.db`, WAL mode), the setup wizard's
+`data/config.json` (M9, mode 0600, holds the DNS provider credentials)
+and, under `ISSUER=local` only, the local
 CA. Under `ISSUER=acme` the database additionally holds the ACME
 account key (a P-256 JWK generated on first use when
 `ACME_ACCOUNT_KEY_JWK` is unset):
@@ -215,7 +253,7 @@ docker compose -f docker-compose.prod.yml logs -f server
 
 The store uses versioned migrations (`internal/store/store.go`): a
 `schema_migrations` table records the applied version, and every start
-applies pending migrations in order (versions 1–4 exist today; all
+applies pending migrations in order (versions 1–5 exist today; all
 have been additive — new tables/columns, no rewrites). Reopening an
 already-migrated database is a no-op. Migrations are **forward-only**:
 there are no down migrations. Rollback of the binary after a schema

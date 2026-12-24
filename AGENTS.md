@@ -33,11 +33,14 @@ docker compose down                          # stop
 docker compose --profile debug up -d debug   # delve on :2345
 ```
 
-The admin console is off by default in compose (`ADMIN_LISTEN` defaults to
-`off`). To enable it, set the variables in your shell before `up`
-(pwsh: `$env:ADMIN_LISTEN=":9090"; $env:ADMIN_TOKEN="choose-a-long-random-token"`),
-then `docker compose up -d server`; the console listens on container port
-9090. The compose `ports` stay 8080/8443 — when host access is needed, add
+The admin console is off by default in dev compose (`ADMIN_LISTEN`
+defaults to `off`; prod compose ships it on `:9090` with 9090
+published). To enable it in dev, set the variable in your shell before
+`up` (pwsh: `$env:ADMIN_LISTEN=":9090"`), then
+`docker compose up -d server`; the console listens on container port
+9090 and authenticates with accounts — the first visit to `/setup`
+creates the admin (M9; there is no ADMIN_TOKEN anymore). The compose
+`ports` stay 8080/8443 — when host access is needed, add
 `-p 9090:9090` (e.g. `docker compose run --rm -p 9090:9090 server` or an
 override file) rather than changing the compose file.
 
@@ -105,9 +108,15 @@ there are no jobs and the limit never trips),
 `TRUSTED_PROXY_RANGES` (`off`, CIDRs whose `CF-Connecting-IP` names the
 client; unset or `off` trusts none and uses the TCP peer address),
 `BUFFERED_BYTES_LIMIT` (`268435456`, bytes of connection data held in
-memory at once), `ADMIN_LISTEN` (`off`, the admin console's own port —
-`off` removes the console entirely), `ADMIN_TOKEN` (required when
-`ADMIN_LISTEN` is not `off`), `LOG_RING_LEVEL` (`info`, minimum level
+memory at once), `ADMIN_LISTEN` (`off` in dev, `:9090` in prod compose,
+the admin console's own port — `off` removes the console entirely;
+M9: it authenticates with accounts, the setup wizard creates the
+first admin on first visit, `opentunnel-server reset user` is the
+password-recovery CLI), `CONFIG_FILE` (default `config.json` next to
+the database file; written by the setup wizard, mode 0600; priority:
+explicit env vars > non-empty config file values > defaults, flags
+above all; startup logs "configuration loaded from config file" when
+it applies), `LOG_RING_LEVEL` (`info`, minimum level
 the admin console's in-memory log ring records; the stderr log follows
 `LOG_LEVEL` unchanged).
 
@@ -180,6 +189,7 @@ tests execute there too.
 | M6        | Standard ACME issuance (RFC 8555): client, DNS providers, durable jobs, Pebble end-to-end tests | done |
 | M7        | Web admin console: auth, dashboard, tunnel operations, jobs, export, log ring, live monitor; backlog from pending jobs | done |
 | M8        | Built-in DNS providers (DNSPod, Aliyun, Route53, Huawei) for ACME DNS-01, sharing the existing exec/challtestsrv ones | done |
+| M9        | Account auth (admin/operator/viewer, PBKDF2), web setup wizard writing data/config.json + self-restart, reset user CLI, prod compose admin on :9090 | done |
 
 ## Commits
 
