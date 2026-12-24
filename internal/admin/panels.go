@@ -40,7 +40,7 @@ func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 	level := r.URL.Query().Get("level")
 	entries := s.filteredLogs(level)
 	s.render(w, http.StatusOK, "logs.html", map[string]any{
-		"Layout":  s.base("Logs", "/logs"),
+		"Layout":  s.baseFor(r, "Logs", "/logs"),
 		"Entries": entries,
 		"Level":   level,
 		"Levels":  []string{"", "debug", "info", "warn", "error"},
@@ -141,7 +141,7 @@ type jobsStats struct {
 // JS polling /live/stats every second).
 func (s *Server) handleLive(w http.ResponseWriter, r *http.Request) {
 	s.render(w, http.StatusOK, "live.html", map[string]any{
-		"Layout": s.base("Live", "/live"),
+		"Layout": s.baseFor(r, "Live", "/live"),
 	})
 }
 

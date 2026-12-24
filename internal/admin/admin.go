@@ -1,8 +1,9 @@
 // Package admin serves the web management console (M7): server-side
 // rendered pages over html/template (embedded, zero new dependencies)
-// on its own ADMIN_LISTEN port, behind a token login with cookie
-// sessions and per-session CSRF tokens. Off by default: with
-// ADMIN_LISTEN=off the console does not exist at all.
+// on its own ADMIN_LISTEN port, behind an account login with cookie
+// sessions and per-session CSRF tokens (M9: three roles and a setup
+// wizard). Off by default: with ADMIN_LISTEN=off the console does not
+// exist at all.
 package admin
 
 import (
@@ -29,29 +30,33 @@ var templateFS embed.FS
 var assetFS embed.FS
 
 // Options wires the console to the server's components. Bridges and
-// limits may be nil (then the live figures show zeros).
+// limits may be nil (then the live figures show zeros). Restart, when
+// set, is called by the setup wizard after it writes the config file
+// so the server process re-execs itself with the new configuration.
 type Options struct {
-	Store   *store.Store
-	Tunnels *service.Service
-	Bridges *bridge.Manager
-	Limits  *limits.Limits
-	Ring    *logging.Ring
-	Domain  string
-	Token   string
+	Store      *store.Store
+	Tunnels    *service.Service
+	Bridges    *bridge.Manager
+	Limits     *limits.Limits
+	Ring       *logging.Ring
+	Domain     string
+	ConfigFile string
+	Restart    func()
 }
 
 // Server is the admin console.
 type Server struct {
-	store    *store.Store
-	tunnels  *service.Service
-	bridges  *bridge.Manager
-	limits   *limits.Limits
-	ring     *logging.Ring
-	domain   string
-	token    string
-	tmpl     *template.Template
-	sessions map[string]*adminSession
-	sessMu   sync.Mutex
+	store      *store.Store
+	tunnels    *service.Service
+	bridges    *bridge.Manager
+	limits     *limits.Limits
+	ring       *logging.Ring
+	domain     string
+	configFile string
+	restart    func()
+	tmpl       *template.Template
+	sessions   map[string]*adminSession
+	sessMu     sync.Mutex
 }
 
 // New builds the console and parses its embedded templates.
@@ -61,15 +66,16 @@ func New(opts Options) (*Server, error) {
 		return nil, err
 	}
 	return &Server{
-		store:    opts.Store,
-		tunnels:  opts.Tunnels,
-		bridges:  opts.Bridges,
-		limits:   opts.Limits,
-		ring:     opts.Ring,
-		domain:   strings.ToLower(opts.Domain),
-		token:    opts.Token,
-		tmpl:     tmpl,
-		sessions: make(map[string]*adminSession),
+		store:      opts.Store,
+		tunnels:    opts.Tunnels,
+		bridges:    opts.Bridges,
+		limits:     opts.Limits,
+		ring:       opts.Ring,
+		domain:     strings.ToLower(opts.Domain),
+		configFile: opts.ConfigFile,
+		restart:    opts.Restart,
+		tmpl:       tmpl,
+		sessions:   make(map[string]*adminSession),
 	}, nil
 }
 
@@ -81,19 +87,27 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /login", s.handleLoginPage)
 	mux.HandleFunc("POST /login", s.handleLogin)
 	mux.HandleFunc("GET /logout", s.handleLogout)
-	mux.Handle("GET /{$}", s.auth(s.handleDashboard))
-	mux.Handle("GET /tunnels/new", s.auth(s.handleTunnelNew))
-	mux.Handle("POST /tunnels/new", s.auth(s.handleTunnelCreate))
-	mux.Handle("GET /tunnel/{id}", s.auth(s.handleTunnelDetail))
-	mux.Handle("GET /tunnel/{id}/delete", s.auth(s.handleTunnelDeleteConfirm))
-	mux.Handle("POST /tunnel/{id}/delete", s.auth(s.handleTunnelDelete))
-	mux.Handle("POST /tunnel/{id}/renew", s.auth(s.handleTunnelRenew))
-	mux.Handle("GET /jobs", s.auth(s.handleJobs))
-	mux.Handle("GET /export", s.auth(s.handleExport))
-	mux.Handle("GET /logs", s.auth(s.handleLogs))
-	mux.Handle("GET /logs/tail", s.auth(s.handleLogsTail))
-	mux.Handle("GET /live", s.auth(s.handleLive))
-	mux.Handle("GET /live/stats", s.auth(s.handleLiveStats))
+	// Setup wizard (M9): reachable without an account while none
+	// exists; /setup/status stays up after the restart it triggers.
+	mux.HandleFunc("GET /setup", s.handleSetup)
+	mux.HandleFunc("POST /setup/account", s.handleSetupAccount)
+	// User management (M9): admin only.
+	mux.Handle("GET /users", s.auth(CapUsersManage, http.HandlerFunc(s.handleUsers)))
+	mux.Handle("POST /users/new", s.auth(CapUsersManage, http.HandlerFunc(s.handleUserCreate)))
+	mux.Handle("POST /users/{id}/delete", s.auth(CapUsersManage, http.HandlerFunc(s.handleUserDelete)))
+	mux.Handle("GET /{$}", s.auth(CapDashboard, http.HandlerFunc(s.handleDashboard)))
+	mux.Handle("GET /tunnels/new", s.auth(CapTunnelWrite, http.HandlerFunc(s.handleTunnelNew)))
+	mux.Handle("POST /tunnels/new", s.auth(CapTunnelWrite, http.HandlerFunc(s.handleTunnelCreate)))
+	mux.Handle("GET /tunnel/{id}", s.auth(CapDashboard, http.HandlerFunc(s.handleTunnelDetail)))
+	mux.Handle("GET /tunnel/{id}/delete", s.auth(CapTunnelWrite, http.HandlerFunc(s.handleTunnelDeleteConfirm)))
+	mux.Handle("POST /tunnel/{id}/delete", s.auth(CapTunnelWrite, http.HandlerFunc(s.handleTunnelDelete)))
+	mux.Handle("POST /tunnel/{id}/renew", s.auth(CapTunnelWrite, http.HandlerFunc(s.handleTunnelRenew)))
+	mux.Handle("GET /jobs", s.auth(CapJobs, http.HandlerFunc(s.handleJobs)))
+	mux.Handle("GET /export", s.auth(CapExport, http.HandlerFunc(s.handleExport)))
+	mux.Handle("GET /logs", s.auth(CapLogs, http.HandlerFunc(s.handleLogs)))
+	mux.Handle("GET /logs/tail", s.auth(CapLogs, http.HandlerFunc(s.handleLogsTail)))
+	mux.Handle("GET /live", s.auth(CapLive, http.HandlerFunc(s.handleLive)))
+	mux.Handle("GET /live/stats", s.auth(CapLive, http.HandlerFunc(s.handleLiveStats)))
 	return s.securityHeaders(mux)
 }
 
@@ -132,13 +146,28 @@ func (s *Server) securityHeaders(next http.Handler) http.Handler {
 	})
 }
 
-// auth gates a page behind the session cookie and, for writes, the
-// session's CSRF token; an anonymous visitor is sent to /login.
-func (s *Server) auth(next http.HandlerFunc) http.Handler {
+// auth gates a page behind the session cookie and the role's
+// capability; an anonymous visitor is sent to /login and a session
+// without the capability gets the 403 page. When no account exists at
+// all, everything redirects to the setup wizard instead.
+func (s *Server) auth(capability string, next http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !s.hasUsers() {
+			// Unconfigured console: the first visitor registers through
+			// /setup (the wizard pages themselves are registered
+			// outside this middleware).
+			http.Redirect(w, r, "/setup", http.StatusSeeOther)
+			return
+		}
 		sess := s.session(r)
 		if sess == nil {
 			http.Redirect(w, r, "/login", http.StatusSeeOther)
+			return
+		}
+		if !roleAllows(sess.role, capability) {
+			s.render(w, http.StatusForbidden, "forbidden.html", map[string]any{
+				"Layout": layout{Title: "Forbidden", Path: "", Logout: true, Role: sess.role},
+			})
 			return
 		}
 		if r.Method == http.MethodPost {
@@ -178,10 +207,21 @@ type layout struct {
 	Title  string
 	Path   string
 	Logout bool
+	Role   string
 }
 
 func (s *Server) base(title, path string) layout {
 	return layout{Title: title, Path: path, Logout: true}
+}
+
+// baseFor renders the shared layout with the viewer's role so the
+// nav can hide admin-only links.
+func (s *Server) baseFor(r *http.Request, title, path string) layout {
+	l := s.base(title, path)
+	if sess := s.session(r); sess != nil {
+		l.Role = sess.role
+	}
+	return l
 }
 
 // fmtTime renders a record timestamp (or "-") in the viewer's zone.

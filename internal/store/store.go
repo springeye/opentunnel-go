@@ -52,6 +52,7 @@ var migrations = []migration{
 	{version: 2, up: migrateV2},
 	{version: 3, up: migrateV3},
 	{version: 4, up: migrateV4},
+	{version: 5, up: migrateV5},
 }
 
 type migration struct {

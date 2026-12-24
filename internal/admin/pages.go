@@ -93,7 +93,7 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 	m := metrics.Snapshot()
 
 	s.render(w, http.StatusOK, "dashboard.html", map[string]any{
-		"Layout":      s.base("Dashboard", "/"),
+		"Layout":      s.baseFor(r, "Dashboard", "/"),
 		"Rows":        rows,
 		"Online":      online,
 		"Active":      m.ConnsOpened - m.ConnsClosed,
@@ -247,7 +247,7 @@ func (s *Server) handleTunnelDetail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.render(w, http.StatusOK, "tunnel.html", map[string]any{
-		"Layout": s.base("Tunnel "+view.ID, "/tunnel/"+view.ID),
+		"Layout": s.baseFor(r, "Tunnel "+view.ID, "/tunnel/"+view.ID),
 		"T":      view,
 		"CSRF":   s.session(r).csrf,
 	})
@@ -257,7 +257,7 @@ func (s *Server) handleTunnelDetail(w http.ResponseWriter, r *http.Request) {
 // always generates the hostname; there is nothing else to submit.
 func (s *Server) handleTunnelNew(w http.ResponseWriter, r *http.Request) {
 	s.render(w, http.StatusOK, "tunnel_new.html", map[string]any{
-		"Layout": s.base("New tunnel", "/tunnels/new"),
+		"Layout": s.baseFor(r, "New tunnel", "/tunnels/new"),
 		"CSRF":   s.session(r).csrf,
 		"Domain": s.domain,
 	})
@@ -274,7 +274,7 @@ func (s *Server) handleTunnelCreate(w http.ResponseWriter, r *http.Request) {
 			message = "the generated hostname was taken; try again"
 		}
 		s.render(w, http.StatusInternalServerError, "tunnel_new.html", map[string]any{
-			"Layout": s.base("New tunnel", "/tunnels/new"),
+			"Layout": s.baseFor(r, "New tunnel", "/tunnels/new"),
 			"CSRF":   s.session(r).csrf,
 			"Domain": s.domain,
 			"Error":  message,
@@ -282,7 +282,7 @@ func (s *Server) handleTunnelCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.render(w, http.StatusOK, "tunnel_token.html", map[string]any{
-		"Layout": s.base("Token for "+created.Info.ID, "/tunnel/"+created.Info.ID),
+		"Layout": s.baseFor(r, "Token for "+created.Info.ID, "/tunnel/"+created.Info.ID),
 		"ID":     created.Info.ID,
 		"Token":  created.Token,
 		"Host":   created.Info.Hostname,
@@ -298,7 +298,7 @@ func (s *Server) handleTunnelDeleteConfirm(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	s.render(w, http.StatusOK, "tunnel_delete.html", map[string]any{
-		"Layout": s.base("Delete "+view.ID, "/tunnel/"+view.ID),
+		"Layout": s.baseFor(r, "Delete "+view.ID, "/tunnel/"+view.ID),
 		"T":      view,
 		"CSRF":   s.session(r).csrf,
 	})
@@ -375,7 +375,7 @@ func (s *Server) handleJobs(w http.ResponseWriter, r *http.Request) {
 		limit = s.limits.BacklogLimit()
 	}
 	s.render(w, http.StatusOK, "jobs.html", map[string]any{
-		"Layout":     s.base("Jobs", "/jobs"),
+		"Layout":     s.baseFor(r, "Jobs", "/jobs"),
 		"Rows":       rows,
 		"Pending":    pending,
 		"Done":       done,

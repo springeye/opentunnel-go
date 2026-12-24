@@ -15,6 +15,7 @@
     <a href="/logs" {{if eq .Layout.Path "/logs"}}class="here"{{end}}>Logs</a>
     <a href="/live" {{if eq .Layout.Path "/live"}}class="here"{{end}}>Live</a>
     <a href="/export">Export</a>
+    {{if eq .Layout.Role "admin"}}<a href="/users" {{if eq .Layout.Path "/users"}}class="here"{{end}}>Users</a>{{end}}
   </nav>
   {{if .Layout.Logout}}<a class="logout" href="/logout">Sign out</a>{{end}}
 </header>

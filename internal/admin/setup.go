@@ -1,0 +1,98 @@
+// The setup wizard (M9). With zero accounts the console is
+// unconfigured: every page redirects here, the first registration
+// becomes the admin, and afterwards /setup is permanently closed (it
+// answers 404). The configuration steps live in setup_wizard.go.
+package admin
+
+import (
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/springeye/opentunnel-go/internal/store"
+)
+
+// wizardState carries the setup wizard's collected values between its
+// pages (stored on the logged-in admin session).
+type wizardState struct {
+	Skipped  bool
+	Domain   string
+	Provider string
+	Fields   map[string]string
+	Email    string
+}
+
+// setupClosed answers 404 once any account exists: /setup is a
+// first-run page, not a feature.
+func (s *Server) setupClosed(w http.ResponseWriter, r *http.Request) bool {
+	if s.hasUsers() {
+		http.NotFound(w, r)
+		return true
+	}
+	return false
+}
+
+// handleSetup is GET /setup: the first-run page, creating the initial
+// admin account (step 1 of the wizard).
+func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
+	if s.setupClosed(w, r) {
+		return
+	}
+	csrf := s.csrfCookieValue(w, r)
+	s.render(w, http.StatusOK, "setup_account.html", map[string]any{
+		"Layout": layout{Title: "Set up opentunnel-go", Path: "/setup"},
+		"CSRF":   csrf,
+		"Error":  r.URL.Query().Get("error"),
+	})
+}
+
+// handleSetupAccount is POST /setup/account: creates the first
+// account, always as admin, and signs the browser in.
+func (s *Server) handleSetupAccount(w http.ResponseWriter, r *http.Request) {
+	if s.setupClosed(w, r) {
+		return
+	}
+	if err := parseForm(r); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	c, err := r.Cookie(csrfCookie)
+	if err != nil || c.Value == "" || r.FormValue("csrf") != c.Value {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	username := strings.TrimSpace(r.FormValue("username"))
+	hash, err := HashPassword(r.FormValue("password"))
+	if err != nil {
+		http.Redirect(w, r, "/setup?error="+url.QueryEscape("the password must be at least 8 characters"), http.StatusSeeOther)
+		return
+	}
+	if username == "" || len(username) > 64 || strings.ContainsAny(username, " \t\r\n") {
+		http.Redirect(w, r, "/setup?error="+url.QueryEscape("the username must be 1-64 characters without spaces"), http.StatusSeeOther)
+		return
+	}
+	if confirm := r.FormValue("confirm"); confirm != r.FormValue("password") {
+		http.Redirect(w, r, "/setup?error="+url.QueryEscape("the passwords do not match"), http.StatusSeeOther)
+		return
+	}
+	user := store.User{
+		ID:           randomHex(16),
+		Username:     username,
+		PasswordHash: hash,
+		Role:         RoleAdmin,
+		CreatedAt:    time.Now().UTC().Format("2006-01-02T15:04:05.000Z"),
+	}
+	if err := s.store.CreateUser(r.Context(), user); err != nil {
+		http.Redirect(w, r, "/setup?error="+url.QueryEscape(err.Error()), http.StatusSeeOther)
+		return
+	}
+	sess := s.startSession(w, &user)
+	if sess == nil {
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	// Fresh wizard state; the config steps follow (setup_wizard.go).
+	sess.wizard = &wizardState{Fields: map[string]string{}}
+	http.Redirect(w, r, "/setup/domain", http.StatusSeeOther)
+}

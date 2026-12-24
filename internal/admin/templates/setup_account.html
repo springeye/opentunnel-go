@@ -1,0 +1,20 @@
+{{define "setup_account.html"}}
+{{template "head" .}}
+<div class="login-card">
+  <h1>Welcome to opentunnel-go</h1>
+  <p>This server has no accounts yet. Create the first one — it becomes
+  the administrator, and you can add operator and viewer accounts later.</p>
+  {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
+  <form method="post" action="/setup/account">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label for="username">Admin username</label>
+    <input type="text" id="username" name="username" autofocus autocomplete="username" required maxlength="64">
+    <label for="password">password (at least 8 characters)</label>
+    <input type="password" id="password" name="password" required minlength="8" autocomplete="new-password">
+    <label for="confirm">Repeat the password</label>
+    <input type="password" id="confirm" name="confirm" required minlength="8" autocomplete="new-password">
+    <button type="submit">Create the admin account</button>
+  </form>
+</div>
+{{template "foot" .}}
+{{end}}

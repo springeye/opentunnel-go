@@ -27,7 +27,10 @@ import (
 	"github.com/springeye/opentunnel-go/internal/tunnel"
 )
 
-const testToken = "e2eadmin"
+const (
+	testUsername = "admin"
+	testPassword = "correct-horse-8"
+)
 
 // mustProxies trusts no proxies (tests use the TCP peer address).
 func mustProxies(t *testing.T) limits.TrustedProxies {
@@ -39,8 +42,35 @@ func mustProxies(t *testing.T) limits.TrustedProxies {
 	return p
 }
 
-// newTestServer builds the console over a fresh store, logs in once
-// and returns the server plus a client carrying the session cookie.
+// mustHash hashes a password or fails the test.
+func mustHash(t *testing.T, pass string) string {
+	t.Helper()
+	h, err := HashPassword(pass)
+	if err != nil {
+		t.Fatalf("HashPassword: %v", err)
+	}
+	return h
+}
+
+// mustCreateUser inserts an account directly (the store path).
+func mustCreateUser(t *testing.T, st *store.Store, username, role string) *store.User {
+	t.Helper()
+	u := store.User{
+		ID:           randomHex(16),
+		Username:     username,
+		PasswordHash: mustHash(t, testPassword),
+		Role:         role,
+		CreatedAt:    time.Now().UTC().Format("2006-01-02T15:04:05.000Z"),
+	}
+	if err := st.CreateUser(t.Context(), u); err != nil {
+		t.Fatalf("create user %s: %v", username, err)
+	}
+	return &u
+}
+
+// newTestServer builds the console over a fresh store with one admin
+// account, logs in once and returns the server plus a client carrying
+// the session cookie.
 func newTestServer(t *testing.T) (*httptest.Server, *http.Client, *store.Store) {
 	t.Helper()
 	st, err := store.Open(filepath.Join(t.TempDir(), "admin.db"))
@@ -48,6 +78,7 @@ func newTestServer(t *testing.T) (*httptest.Server, *http.Client, *store.Store) 
 		t.Fatalf("store.Open: %v", err)
 	}
 	t.Cleanup(func() { st.Close() })
+	mustCreateUser(t, st, testUsername, RoleAdmin)
 	ring := logging.NewRing(100, "info")
 	limiter := limits.New(st, mustProxies(t), 0, 0, 0, 0, 200)
 	srv, err := New(Options{
@@ -56,14 +87,13 @@ func newTestServer(t *testing.T) (*httptest.Server, *http.Client, *store.Store) 
 		Limits:  limiter,
 		Ring:    ring,
 		Domain:  "localhost",
-		Token:   testToken,
 	})
 	if err != nil {
 		t.Fatalf("admin.New: %v", err)
 	}
 	httpSrv := httptest.NewServer(srv.Handler())
 	t.Cleanup(httpSrv.Close)
-	return httpSrv, sessionClient(t, httpSrv), st
+	return httpSrv, sessionClient(t, httpSrv, testUsername, testPassword), st
 }
 
 func isHex(s string) bool {
@@ -75,33 +105,13 @@ func isHex(s string) bool {
 	return true
 }
 
-// sessionClient is a client holding the admin session cookie: it logs
-// in through the real form flow once.
-func sessionClient(t *testing.T, srv *httptest.Server) *http.Client {
+// sessionClient is a client holding a logged-in session cookie: it
+// logs in through the real form flow once with the given account.
+func sessionClient(t *testing.T, srv *httptest.Server, username, pass string) *http.Client {
 	t.Helper()
-	jar := &cookieJar{cookies: map[string][]*http.Cookie{}}
-	client := &http.Client{
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-		Jar:           jar,
-	}
-	// GET /login stores the CSRF cookie.
-	resp, err := client.Get(srv.URL + "/login")
-	if err != nil {
-		t.Fatalf("GET /login: %v", err)
-	}
-	body, _ := io.ReadAll(resp.Body)
-	resp.Body.Close()
-	csrf := ""
-	for _, m := range strings.Split(string(body), "\"") {
-		if len(m) == 64 && isHex(m) {
-			csrf = m
-			break
-		}
-	}
-	if csrf == "" {
-		t.Fatalf("no CSRF token in the login page")
-	}
-	resp = form(t, srv, "/login", url.Values{"csrf": {csrf}, "token": {testToken}}, client)
+	client := anonymousClient(t, srv)
+	csrf := loginCSRFWith(t, client, srv)
+	resp := form(t, srv, "/login", url.Values{"csrf": {csrf}, "username": {username}, "password": {pass}}, client)
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("login = %d, want 303", resp.StatusCode)
@@ -197,7 +207,7 @@ func TestLoginAcceptsMultipartForm(t *testing.T) {
 	srv, _, _ := newTestServer(t)
 	client := anonymousClient(t, srv)
 	csrf := loginCSRFWith(t, client, srv)
-	resp := postMultipart(t, srv, "/login", map[string]string{"csrf": csrf, "token": testToken}, client)
+	resp := postMultipart(t, srv, "/login", map[string]string{"csrf": csrf, "username": testUsername, "password": testPassword}, client)
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("multipart login = %d, want 303", resp.StatusCode)
@@ -229,11 +239,11 @@ func bodyText(resp *http.Response) string {
 	return string(b)
 }
 
-func TestLoginRejectsWrongToken(t *testing.T) {
+func TestLoginRejectsWrongPassword(t *testing.T) {
 	srv, _, _ := newTestServer(t)
 	client := anonymousClient(t, srv)
 	csrf := loginCSRFWith(t, client, srv)
-	resp := form(t, srv, "/login", url.Values{"csrf": {csrf}, "token": {"wrong"}}, client)
+	resp := form(t, srv, "/login", url.Values{"csrf": {csrf}, "username": {testUsername}, "password": {"wrong"}}, client)
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("wrong-token login = %d, want 303", resp.StatusCode)

@@ -1,0 +1,11 @@
+{{define "forbidden.html"}}
+{{template "head" .}}
+<div class="login-card">
+  <h1>403 — not allowed</h1>
+  <p>Your account's role ({{if .Layout.Role}}{{.Layout.Role}}{{else}}unknown{{end}})
+  does not permit this operation. Ask an administrator if you need more
+  access.</p>
+  <p><a href="/">Back to the dashboard</a></p>
+</div>
+{{template "foot" .}}
+{{end}}

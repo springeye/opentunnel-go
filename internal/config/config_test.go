@@ -159,14 +159,13 @@ func TestAdminConsoleConfig(t *testing.T) {
 	if cfg.LogRingLevel != "info" {
 		t.Errorf("LogRingLevel = %q, want info", cfg.LogRingLevel)
 	}
-	if _, err := Load([]string{"-admin-listen", ":9090"}); err == nil {
-		t.Error("ADMIN_LISTEN without ADMIN_TOKEN must be rejected")
-	}
-	cfg, err = Load([]string{"-admin-listen", ":9090", "-admin-token", "e2eadmin", "-log-ring-level", "debug"})
+	// ADMIN_TOKEN is gone (M9): the console authenticates with
+	// accounts, so ADMIN_LISTEN alone configures it.
+	cfg, err = Load([]string{"-admin-listen", ":9090", "-log-ring-level", "debug"})
 	if err != nil {
-		t.Fatalf("Load with token: %v", err)
+		t.Fatalf("Load admin listen: %v", err)
 	}
-	if cfg.AdminListen != ":9090" || cfg.AdminToken != "e2eadmin" || cfg.LogRingLevel != "debug" {
-		t.Errorf("admin config = %q/%q/%q", cfg.AdminListen, cfg.AdminToken, cfg.LogRingLevel)
+	if cfg.AdminListen != ":9090" || cfg.LogRingLevel != "debug" {
+		t.Errorf("admin config = %q/%q", cfg.AdminListen, cfg.LogRingLevel)
 	}
 }

@@ -62,9 +62,9 @@ func run() error {
 		"database", cfg.DatabaseFile,
 		"issuer", cfg.Issuer,
 	)
-	if cfg.AdminListen != "off" && len(cfg.AdminToken) < 16 {
-		logger.Warn("ADMIN_TOKEN is shorter than 16 characters; generate a long random token instead (openssl rand -hex 32)",
-			"admin_listen", cfg.AdminListen, "token_length", len(cfg.AdminToken))
+	if cfg.AdminListen != "off" {
+		logger.Info("admin console accounts: the first visit to /setup creates the admin account",
+			"admin_listen", cfg.AdminListen)
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -236,7 +236,8 @@ func run() error {
 	}
 
 	// The admin console (M7): its own port, entirely absent when
-	// ADMIN_LISTEN=off (the config validation requires ADMIN_TOKEN).
+	// ADMIN_LISTEN=off (M9: it authenticates with accounts and the
+	// setup wizard creates the first one on first visit).
 	var adminSrv *http.Server
 	adminErr := make(chan error, 1)
 	if cfg.AdminListen != "off" {
@@ -247,7 +248,6 @@ func run() error {
 			Limits:  limiter,
 			Ring:    ring,
 			Domain:  cfg.Domain,
-			Token:   cfg.AdminToken,
 		})
 		if err != nil {
 			return err

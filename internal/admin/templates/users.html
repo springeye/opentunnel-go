@@ -1,0 +1,42 @@
+{{define "users.html"}}
+{{template "head" .}}
+<h1>Users</h1>
+{{if .Error}}<p class="error">{{.Error}}</p>{{end}}
+<table>
+  <thead><tr><th>Username</th><th>Role</th><th>Created</th><th></th></tr></thead>
+  <tbody>
+  {{range .Rows}}
+    <tr>
+      <td>{{.Username}}{{if .Self}} <span class="badge">you</span>{{end}}</td>
+      <td>{{.Role}}</td>
+      <td>{{.CreatedAt}}</td>
+      <td>
+        {{if not .Self}}
+        <form method="post" action="/users/{{.ID}}/delete" class="inline" data-confirm="Delete user {{.Username}}?">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}">
+          <button class="danger" type="submit">Delete</button>
+        </form>
+        {{end}}
+      </td>
+    </tr>
+  {{end}}
+  </tbody>
+</table>
+
+<h2>Create user</h2>
+<form method="post" action="/users/new" class="stack">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <label for="username">Username</label>
+  <input type="text" id="username" name="username" required maxlength="64" autocomplete="off">
+  <label for="password">password (at least 8 characters)</label>
+  <input type="password" id="password" name="password" required minlength="8" autocomplete="new-password">
+  <label for="role">Role</label>
+  <select id="role" name="role">
+    <option value="operator">operator — manage tunnels, view everything else</option>
+    <option value="viewer">viewer — read-only</option>
+    <option value="admin">admin — everything including user management</option>
+  </select>
+  <button type="submit">Create user</button>
+</form>
+{{template "foot" .}}
+{{end}}

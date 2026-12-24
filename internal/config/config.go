@@ -76,11 +76,9 @@ type Config struct {
 	BufferedBytesLimit int
 
 	// AdminListen is the listen address for the admin console (M7).
-	// "off" (the default) disables the console entirely.
+	// "off" (the default) disables the console entirely. The console
+	// authenticates with accounts (M9); there is no shared token.
 	AdminListen string
-	// AdminToken is the login token for the admin console; required
-	// when AdminListen is not "off" (ADMIN_TOKEN).
-	AdminToken string
 	// LogRingLevel is the minimum level the admin console's in-memory
 	// log ring records (LOG_RING_LEVEL, default info). The stderr log
 	// keeps following LOG_LEVEL; the ring is a bypass subscription.
@@ -153,7 +151,6 @@ func Load(args []string) (*Config, error) {
 		BufferedBytesLimit:      256 * 1024 * 1024,
 
 		AdminListen:  envOr("ADMIN_LISTEN", "off"),
-		AdminToken:   envOr("ADMIN_TOKEN", ""),
 		LogRingLevel: "info",
 
 		ACMEURL:                     envOr("ACME_URL", "https://acme-v02.api.letsencrypt.org/directory"),
@@ -248,7 +245,6 @@ func Load(args []string) (*Config, error) {
 	fs.StringVar(&cfg.TrustedProxyRanges, "trusted-proxy-ranges", cfg.TrustedProxyRanges, "CIDRs whose CF-Connecting-IP names the client; off trusts none (TRUSTED_PROXY_RANGES)")
 	fs.IntVar(&cfg.BufferedBytesLimit, "buffered-bytes-limit", cfg.BufferedBytesLimit, "bytes of connection data held in memory at once (BUFFERED_BYTES_LIMIT)")
 	fs.StringVar(&cfg.AdminListen, "admin-listen", cfg.AdminListen, "admin console listen address, off disables it (ADMIN_LISTEN)")
-	fs.StringVar(&cfg.AdminToken, "admin-token", cfg.AdminToken, "admin console login token (ADMIN_TOKEN)")
 	fs.StringVar(&cfg.LogRingLevel, "log-ring-level", cfg.LogRingLevel, "minimum level the admin console's log ring records (LOG_RING_LEVEL)")
 	fs.StringVar(&cfg.ACMEURL, "acme-url", cfg.ACMEURL, "ACME directory URL (ACME_URL)")
 	fs.StringVar(&cfg.ACMEEmail, "acme-email", cfg.ACMEEmail, "ACME account contact (ACME_EMAIL)")
@@ -334,8 +330,9 @@ func (c *Config) Validate() error {
 	default:
 		return fmt.Errorf("invalid ISSUER %q: must be local or acme", c.Issuer)
 	}
-	if c.AdminListen != "off" && c.AdminToken == "" {
-		return fmt.Errorf("ADMIN_TOKEN is required when ADMIN_LISTEN is not off")
+	if c.AdminListen != "off" {
+		// The console authenticates with user accounts (M9); with none
+		// yet the setup wizard creates the first admin on first visit.
 	}
 	for _, e := range []struct {
 		name  string

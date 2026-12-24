@@ -2,14 +2,15 @@
 {{template "head" .}}
 <div class="login-card">
   <h1>opentunnel-go admin</h1>
-  {{if .Error}}<p class="error">Wrong token.</p>{{end}}
+  {{if .Error}}<p class="error">Wrong username or password.</p>{{end}}
   <form method="post" action="/login">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
-    <label for="token">Admin token</label>
-    <input type="password" id="token" name="token" autofocus autocomplete="current-password" required>
+    <label for="username">Username</label>
+    <input type="text" id="username" name="username" autofocus autocomplete="username" required>
+    <label for="password">password</label>
+    <input type="password" id="password" name="password" autocomplete="current-password" required>
     <button type="submit">Sign in</button>
   </form>
 </div>
 {{template "foot" .}}
 {{end}}
-
