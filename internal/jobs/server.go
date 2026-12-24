@@ -67,7 +67,9 @@ func (s *ServerCertificates) Ensure() error {
 	if err != nil {
 		return err
 	}
-	due := stored == nil
+	// No record, a record left without a certificate by a failed
+	// issuance, or a certificate close to expiry: issue.
+	due := stored == nil || stored.Certificate == ""
 	if !due && stored.Expiry != "" {
 		if expiry, err := time.Parse(time.RFC3339Nano, stored.Expiry); err == nil {
 			due = expiry.Add(-certRenewBefore).Before(time.Now())
