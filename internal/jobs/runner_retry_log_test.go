@@ -25,8 +25,8 @@ func (h *recordHandler) Handle(_ context.Context, r slog.Record) error {
 	h.records = append(h.records, r.Clone())
 	return nil
 }
-func (h *recordHandler) WithAttrs([]slog.Attr) slog.Handler  { return h }
-func (h *recordHandler) WithGroup(string) slog.Handler       { return h }
+func (h *recordHandler) WithAttrs([]slog.Attr) slog.Handler { return h }
+func (h *recordHandler) WithGroup(string) slog.Handler      { return h }
 
 // failingIssuer always fails the attempt with the given cause.
 type failingIssuer struct{ err error }
