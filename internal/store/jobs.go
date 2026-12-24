@@ -316,6 +316,23 @@ func (s *Store) RetryJob(ctx context.Context, certificateID, owner string, attem
 	return err == nil && affected == 1, err
 }
 
+// RescheduleJob resets a pending job's run_at to the given time and
+// clears any stale lease, so a waiting runner (or a freshly restarted
+// one) picks it up immediately: the forced retry behind the admin
+// console's reissue button and the reconfiguration's re-apply after a
+// CA switch. It touches only pending jobs — a running attempt (its
+// lease held and extended) is left alone; one caller wins.
+func (s *Store) RescheduleJob(ctx context.Context, certificateID string, runAtMS, nowMS int64) (bool, error) {
+	result, err := s.db.ExecContext(ctx, `UPDATE jobs SET run_at = ?, updated_at = ?,
+		lease_owner = NULL, lease_until = NULL
+		WHERE certificate_id = ? AND status = 'pending'`, runAtMS, nowMS, certificateID)
+	if err != nil {
+		return false, fmt.Errorf("reschedule job %s: %w", certificateID, err)
+	}
+	affected, err := result.RowsAffected()
+	return err == nil && affected == 1, err
+}
+
 // RequeueFailedJob queues a failed job again as if it were new,
 // keeping its last error; one caller wins (upstream requeue_failed_job).
 func (s *Store) RequeueFailedJob(ctx context.Context, certificateID string, nowMS int64) (bool, error) {

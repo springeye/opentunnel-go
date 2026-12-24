@@ -328,7 +328,7 @@ var enCatalog = catalog{
 	"reissue_btn":         "Reissue the certificate now",
 	"reissue_note":        "Orders a fresh certificate for the domain through the ACME job queue. The current certificate keeps serving until the new one is issued — no downtime.",
 	"reissue_unavailable": "Reissue needs ISSUER=acme (the local test CA and explicit certificate files have nothing to reissue).",
-	"reissue_pending":     "A reissue is already in flight — see the jobs page.",
+	"reissue_pending":     "A reissue attempt is running right now — see the jobs page.",
 	"reissue_failed":      "The reissue could not be started.",
 	"reconfigure_btn":     "Reconfigure the server",
 	"reconfigure_note":    "Domain, DNS credentials, certificate authority and ACME email. Writing a new configuration restarts the server.",
@@ -621,7 +621,7 @@ var zhCatalog = catalog{
 	"reissue_btn":         "立即重签证书",
 	"reissue_note":        "通过 ACME 任务队列为域名重新签发一张证书。重签期间旧证书继续提供服务，签发完成后无缝切换，服务不中断。",
 	"reissue_unavailable": "重签需要 ISSUER=acme（本地测试 CA 与显式证书文件方式没有可重签的任务）。",
-	"reissue_pending":     "已有一次重签任务在进行中——请查看证书任务页。",
+	"reissue_pending":     "已有一次重签任务正在执行——请查看证书任务页。",
 	"reissue_failed":      "重签任务未能开始。",
 	"reconfigure_btn":     "重新配置服务器",
 	"reconfigure_note":    "域名、DNS 凭证、证书签发商（CA）与 ACME 邮箱。写入新配置后服务器会自动重启。",
@@ -636,7 +636,7 @@ var jsKeys = []string{
 	"js_renew_ok", "js_renew_err", "js_reconnecting", "js_setup_refresh",
 	"phase_saved", "phase_restarting", "phase_issuing", "phase_ready",
 	"phase_failed", "th_last_error", "expiry_on", "retry",
-	"failed_restart_hint", "next_retry_n", "badge_staging", "js_reissue_ok",
+	"failed_restart_hint", "next_retry_n", "badge_staging", "js_reissue_ok", "js_reissue_forced",
 }
 
 // extraJsEn / extraJsZh are the JS-only strings (not needed
@@ -654,6 +654,7 @@ var (
 		"js_reconnecting":        "Connection lost — retrying…",
 		"js_setup_refresh":       "The status is no longer available — please refresh the page.",
 		"js_reissue_ok":          "Reissue started.",
+		"js_reissue_forced":      "Forced retry started — the waiting job runs now.",
 		"next_retry_n":           "next attempt in %s",
 		"retry":                  "Retry",
 	}
@@ -668,6 +669,7 @@ var (
 		"js_reconnecting":        "连接中断——正在重试…",
 		"js_setup_refresh":       "状态已不可用——请刷新页面。",
 		"js_reissue_ok":          "重签已开始。",
+		"js_reissue_forced":      "已强制立即重试——等待中的任务马上执行。",
 		"next_retry_n":           "%s后重试",
 		"retry":                  "重试",
 	}

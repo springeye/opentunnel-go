@@ -55,9 +55,11 @@ type Options struct {
 	ConfigLoaded bool
 	// Reissue, when set, requests an immediate reissue of the API
 	// domain's certificate (jobs.ServerCertificates.RequestRenewal);
+	// it answers "ok" (a new order), "forced" (the waiting job was
+	// rescheduled to run now) or "pending" (an attempt is running);
 	// nil under ISSUER=local or explicit certificate files, where
 	// there is nothing to reissue through the jobs.
-	Reissue func() (bool, error)
+	Reissue func() (string, error)
 	Restart func()
 }
 
@@ -75,7 +77,7 @@ type Server struct {
 	dnsProvider  string
 	acmeEmail    string
 	configLoaded bool
-	reissue      func() (bool, error)
+	reissue      func() (string, error)
 	restart      func()
 	tmpl         *template.Template
 	sessions     map[string]*adminSession

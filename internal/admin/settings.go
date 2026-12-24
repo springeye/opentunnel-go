@@ -83,7 +83,8 @@ func fmtExpiry(iso string) string {
 
 // handleSettingsReissue is POST /settings/reissue: request an
 // immediate reissue of the API domain's certificate. The result lands
-// back on the page as a toast (ok) or an error alert with the cause.
+// back on the page as a toast (ok / forced retry) or an error alert
+// with the cause; a running attempt answers "already pending".
 func (s *Server) handleSettingsReissue(w http.ResponseWriter, r *http.Request) {
 	const back = "/settings"
 	if s.reissue == nil || s.issuer != "acme" {
@@ -91,19 +92,23 @@ func (s *Server) handleSettingsReissue(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, back+"?reissue=err&raw="+url.QueryEscape("reissue requires an ACME issuer"), http.StatusSeeOther)
 		return
 	}
-	started, err := s.reissue()
+	result, err := s.reissue()
 	if err != nil {
 		s.audit(r.Context(), slog.LevelWarn, "server cert reissue", s.actorName(r), s.domain, "failed", "err", err)
 		http.Redirect(w, r, back+"?reissue=err&raw="+url.QueryEscape(err.Error()), http.StatusSeeOther)
 		return
 	}
-	if !started {
-		// A server job is already in flight: not an error, but worth
+	switch result {
+	case "pending":
+		// An attempt is executing right now: not an error, but worth
 		// saying instead of a bare success.
-		s.audit(r.Context(), slog.LevelInfo, "server cert reissue", s.actorName(r), s.domain, "already pending")
+		s.audit(r.Context(), slog.LevelInfo, "server cert reissue", s.actorName(r), s.domain, "already running")
 		http.Redirect(w, r, back+"?reissue=pending", http.StatusSeeOther)
-		return
+	case "forced":
+		s.audit(r.Context(), slog.LevelInfo, "server cert reissue", s.actorName(r), s.domain, "forced retry")
+		http.Redirect(w, r, back+"?reissue=forced", http.StatusSeeOther)
+	default:
+		s.audit(r.Context(), slog.LevelInfo, "server cert reissue", s.actorName(r), s.domain, "ok")
+		http.Redirect(w, r, back+"?reissue=ok", http.StatusSeeOther)
 	}
-	s.audit(r.Context(), slog.LevelInfo, "server cert reissue", s.actorName(r), s.domain, "ok")
-	http.Redirect(w, r, back+"?reissue=ok", http.StatusSeeOther)
 }

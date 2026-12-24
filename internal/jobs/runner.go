@@ -95,8 +95,22 @@ func NewRunner(st *store.Store, svc *service.Service, issuer Issuer, concurrency
 	return r
 }
 
-// SetServerCertificates wires the API domain's own certificate flow.
-func (r *Runner) SetServerCertificates(s *ServerCertificates) { r.server = s }
+// SetServerCertificates wires the API domain's own certificate flow
+// and hands it the runner's wake-up and running-check hooks (the
+// forced retry of the admin console's reissue button).
+func (r *Runner) SetServerCertificates(s *ServerCertificates) {
+	r.server = s
+	s.setRunnerHooks(r.Nudge, r.isRunning)
+}
+
+// isRunning reports whether an attempt of the certificate's job is
+// executing in this process right now.
+func (r *Runner) isRunning(certificateID string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	_, ok := r.running[certificateID]
+	return ok
+}
 
 // queue is the service's QueueFunc: it persists the job and wakes the
 // runner (upstream add_job + notify_one).

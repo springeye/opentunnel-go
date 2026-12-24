@@ -52,7 +52,7 @@ func newSettingsServer(t *testing.T, mut func(*Options)) (*httptest.Server, *sto
 		DNSProvider:  "dnspod",
 		ACMEEmail:    "ops@example.com",
 		ConfigLoaded: true,
-		Reissue: func() (bool, error) {
+		Reissue: func() (string, error) {
 			return serverCerts.RequestRenewal()
 		},
 		Restart: func() { restarted.Store(true) },
@@ -148,19 +148,57 @@ func TestSettingsReissueEnqueuesJobAndIsIdempotent(t *testing.T) {
 		t.Fatalf("stored certificate not cleared for reissue: %+v", stored)
 	}
 
-	// A second call while the job is pending answers "pending".
+	// A second call while the job is pending forces the retry: the
+	// waiting job's run_at resets to now instead of being refused.
 	resp = form(t, srv, "/settings/reissue", url.Values{"csrf": {csrf}}, admin)
 	resp.Body.Close()
-	if loc := resp.Header.Get("Location"); resp.StatusCode != http.StatusSeeOther || loc != "/settings?reissue=pending" {
-		t.Fatalf("second reissue = %d (%s), want 303 pending", resp.StatusCode, loc)
+	if loc := resp.Header.Get("Location"); resp.StatusCode != http.StatusSeeOther || loc != "/settings?reissue=forced" {
+		t.Fatalf("second reissue = %d (%s), want 303 forced", resp.StatusCode, loc)
 	}
 	if n, _ := st.PendingJobCount(ctx); n != 1 {
-		t.Fatalf("pending jobs after the second reissue: %d", n)
+		t.Fatalf("pending jobs after the forced retry: %d", n)
+	}
+	schedule, err := st.JobSchedule(ctx, "other-owner", time.Now().UnixMilli(), 10)
+	if err != nil || len(schedule) != 1 {
+		t.Fatalf("job schedule after the forced retry: %+v %v", schedule, err)
+	}
+	if schedule[0].ReadyAtMS > time.Now().UnixMilli() {
+		t.Fatalf("the forced retry did not reset run_at: %d", schedule[0].ReadyAtMS)
 	}
 	// The audit log recorded both attempts with the actor.
 	logs := auditTexts(auditRing)
 	if !strings.Contains(logs, "admin audit: server cert reissue") || !strings.Contains(logs, "actor=admin-user") {
 		t.Fatalf("audit ring %q misses the reissue record", logs)
+	}
+}
+
+// TestJobsPageShowsServerJobs: the API domain's own job rows are
+// visible on the jobs page with the server badge (a pending job must
+// never be invisible to the operator).
+func TestJobsPageShowsServerJobs(t *testing.T) {
+	srv, st, _, _, _ := newSettingsServer(t, nil)
+	ctx := context.Background()
+	if ok, err := st.AddJob(ctx, store.Job{
+		CertificateID: "server_x",
+		Kind:          store.JobServer,
+		Identifiers:   []string{"tunnel.example.com"},
+		CSR:           "csr",
+		CreatedAtMS:   100,
+	}, time.Now().Add(24*time.Hour).UnixMilli()); err != nil || !ok {
+		t.Fatalf("AddJob: %v %v", ok, err)
+	}
+	admin := loginAs(t, srv, st, RoleAdmin)
+	resp, err := admin.Get(srv.URL + "/jobs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := bodyText(resp)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /jobs = %d", resp.StatusCode)
+	}
+	if !strings.Contains(body, "server_x") || !strings.Contains(body, zhCatalog["em_server"]) {
+		t.Fatalf("jobs page %q lacks the pending server job row", body)
 	}
 }
 
@@ -190,6 +228,7 @@ func TestSettingsReissueUnavailableWithoutReissueHook(t *testing.T) {
 func TestReconfigureWizardPrefillsAndMerges(t *testing.T) {
 	auditRing := withAuditRing(t)
 	srv, st, configPath, _, restarted := newSettingsServer(t, nil)
+	ctx := context.Background()
 	// The current config file: dnspod with credentials, production
 	// LE, an ACME email.
 	if err := os.MkdirAll(filepath.Dir(configPath), 0o755); err != nil {
@@ -270,6 +309,21 @@ func TestReconfigureWizardPrefillsAndMerges(t *testing.T) {
 	if !strings.Contains(body, "ZeroSSL") {
 		t.Fatalf("confirm page %q lacks the CA name", body)
 	}
+	// A server job waiting out its old backoff must not block the new
+	// configuration: apply resets it to run now.
+	tomorrow := time.Now().Add(24 * time.Hour).UnixMilli()
+	if ok, err := st.SwapMeta(ctx, "server_job:tunnel.example.com", "", "server_x"); err != nil || !ok {
+		t.Fatalf("SwapMeta: %v %v", ok, err)
+	}
+	if _, err := st.AddJob(ctx, store.Job{
+		CertificateID: "server_x",
+		Kind:          store.JobServer,
+		Identifiers:   []string{"tunnel.example.com"},
+		CSR:           "csr",
+		CreatedAtMS:   100,
+	}, tomorrow); err != nil {
+		t.Fatalf("AddJob: %v", err)
+	}
 	csrf = setupCSRF(t, admin, srv, "/reconfigure/confirm")
 	resp = form(t, srv, "/reconfigure/apply", url.Values{"csrf": {csrf}}, admin)
 	resp.Body.Close()
@@ -306,10 +360,21 @@ func TestReconfigureWizardPrefillsAndMerges(t *testing.T) {
 			t.Fatal("the restart hook did not fire")
 		}
 	}
+	// The pending server job was rescheduled to run now.
+	schedule, err := st.JobSchedule(ctx, "other-owner", time.Now().UnixMilli(), 10)
+	if err != nil || len(schedule) != 1 {
+		t.Fatalf("job schedule after reconfigure apply: %+v %v", schedule, err)
+	}
+	if schedule[0].ReadyAtMS > time.Now().UnixMilli() {
+		t.Fatalf("reconfigure apply did not reset the server job's run_at: %d", schedule[0].ReadyAtMS)
+	}
 	// The audit log carries the reconfigure apply with the actor.
 	logs := auditTexts(auditRing)
 	if !strings.Contains(logs, "admin audit: reconfigure apply") || !strings.Contains(logs, "actor=admin-user") {
 		t.Fatalf("audit ring %q misses the reconfigure apply", logs)
+	}
+	if !strings.Contains(logs, "server_job=rescheduled") {
+		t.Fatalf("audit ring %q misses the forced server-job retry", logs)
 	}
 }
 

@@ -35,6 +35,18 @@ type ServerCertificates struct {
 	mu sync.Mutex
 	// requested guards Ensure's one-shot start before the loop runs.
 	requested bool
+	// runner hooks, wired by Runner.SetServerCertificates: nudge
+	// wakes the runner loop at once (a forced retry), isRunning
+	// reports whether a job attempt is executing in this process.
+	nudge     func()
+	isRunning func(certificateID string) bool
+}
+
+// setRunnerHooks wires the runner's wake-up and running checks.
+func (s *ServerCertificates) setRunnerHooks(nudge func(), isRunning func(string) bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.nudge, s.isRunning = nudge, isRunning
 }
 
 // NewServerCertificates wires the flow for name.
@@ -127,38 +139,69 @@ func (s *ServerCertificates) Ensure() error {
 // the tunnel StartRenewalFor pattern). The stored certificate's
 // issued state is cleared — key and CSR are kept, so the reissued
 // certificate installs for the same CSR — and Ensure places one
-// server job. It is a no-op while a job is already pending and
-// before the first certificate exists (Ensure covers both). The old
+// server job. A pending job waiting out a retry backoff is not a
+// rejection: its run_at is reset to now (a forced immediate retry,
+// which needs the new order only, since every attempt builds its ACME
+// order against the current directory) and the runner is woken. Only
+// an attempt executing right now answers "pending". The old
 // certificate keeps serving until the job completes: Install runs
 // only in installed(), so a reissue never interrupts serving.
-func (s *ServerCertificates) RequestRenewal() (bool, error) {
+// Results: "ok" (a new order was placed), "forced" (the waiting job
+// was rescheduled to run immediately), "pending" (an attempt is
+// running), or "" with an error.
+func (s *ServerCertificates) RequestRenewal() (string, error) {
 	ctx := context.Background()
 	stored, err := s.store.ServerCertificate(ctx, s.name)
 	if err != nil {
-		return false, err
-	}
-	if stored == nil || stored.Certificate == "" {
-		// Nothing issued yet: Ensure already requests issuance.
-		return false, s.Ensure()
+		return "", err
 	}
 	jobKey := jobKeyPrefix + s.name
 	previous, _, err := s.store.GetMeta(ctx, jobKey)
 	if err != nil {
-		return false, err
+		return "", err
 	}
 	if previous != "" {
 		if pending, err := s.store.JobPending(ctx, previous); err == nil && pending {
-			return false, nil // a server job is already in flight
+			s.mu.Lock()
+			isRunning := s.isRunning
+			nudge := s.nudge
+			s.mu.Unlock()
+			if isRunning != nil && isRunning(previous) {
+				return "pending", nil // an attempt is executing; leave it alone
+			}
+			// Waiting out a retry backoff: force it to run now. The
+			// job row carries only the CSR — the order is built fresh
+			// against the current directory every attempt — so the
+			// reset is safe even right after a CA switch.
+			if _, err := s.store.RescheduleJob(ctx, previous, nowMS(), nowMS()); err != nil {
+				return "", err
+			}
+			slog.Info("forced an immediate retry of the pending server job",
+				"domain", s.name, "certificate", previous)
+			if nudge != nil {
+				nudge()
+			}
+			return "forced", nil
 		}
+	}
+	if stored == nil || stored.Certificate == "" {
+		// Nothing issued yet: Ensure already requests issuance.
+		if err := s.Ensure(); err != nil {
+			return "", err
+		}
+		return "ok", nil
 	}
 	if err := s.store.SaveServerCertificate(ctx, s.name, store.ServerCertificate{
 		PrivateKey: stored.PrivateKey,
 		CSR:        stored.CSR,
 	}, nowMS()); err != nil {
-		return false, err
+		return "", err
 	}
 	slog.Info("manual reissue requested for the API domain", "domain", s.name)
-	return true, s.Ensure()
+	if err := s.Ensure(); err != nil {
+		return "", err
+	}
+	return "ok", nil
 }
 
 // installed stores the issued certificate and serves it at once, only
@@ -215,6 +258,26 @@ func (s *ServerCertificates) Run(ctx context.Context) {
 // certRenewBefore is when the server certificate is renewed (the
 // tunnel certificates' 30-day window; upstream RENEW_BEFORE_MS).
 const certRenewBefore = 30 * 24 * time.Hour
+
+// ForcePendingServerJob resets the API domain's pending server job —
+// if one exists and is waiting out a retry backoff — to run
+// immediately (the reconfiguration apply's hook: after a CA or
+// credential switch the restarted runner must re-attempt at once
+// instead of waiting out the old backoff; the job row carries only
+// the CSR, every attempt builds its order against the current
+// directory). Returns whether a pending job was rescheduled.
+func ForcePendingServerJob(st *store.Store, name string, nowMS int64) bool {
+	previous, found, err := st.GetMeta(context.Background(), jobKeyPrefix+strings.ToLower(name))
+	if err != nil || !found || previous == "" {
+		return false
+	}
+	ok, err := st.RescheduleJob(context.Background(), previous, nowMS, nowMS)
+	if err != nil {
+		slog.Warn("rescheduling the pending server job failed", "domain", name, "err", err)
+		return false
+	}
+	return ok
+}
 
 // certificateIDSuffix is a random version 4 UUID, as upstream
 // crypto::uuid (the job ID is "server_" plus one).

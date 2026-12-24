@@ -266,9 +266,9 @@ func run() error {
 			DNSProvider:  cfg.DNSProvider,
 			ACMEEmail:    cfg.ACMEEmail,
 			ConfigLoaded: cfg.LoadedFromFile,
-			Reissue: func() (bool, error) {
+			Reissue: func() (string, error) {
 				if serverCerts == nil {
-					return false, errors.New("reissue requires ISSUER=acme")
+					return "", errors.New("reissue requires ISSUER=acme")
 				}
 				return serverCerts.RequestRenewal()
 			},

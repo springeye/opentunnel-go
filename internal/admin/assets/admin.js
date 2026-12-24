@@ -58,7 +58,11 @@
           // a final 200 means the reissue was accepted (the follow-up
           // page carries pending/error alerts for the non-303 cases).
           if (resp.ok || resp.status === 303) {
-            toast(okMsg, "ok");
+            var msg = okMsg;
+            if (form.hasAttribute("data-reissue") && /reissue=forced/.test(resp.url)) {
+              msg = tr("js_reissue_forced");
+            }
+            toast(msg, "ok");
             setTimeout(function () { window.location.reload(); }, 700);
             return;
           }
