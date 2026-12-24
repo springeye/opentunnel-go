@@ -300,6 +300,18 @@ func run() error {
 		restartRequested = true
 	}
 
+	// A self-restart must cancel the run context BEFORE the graceful
+	// shutdown below: the runner's loop (jobs.Runner.Run) only exits
+	// when its context is cancelled, and WaitIdle waits for the loop
+	// to exit. The signal path cancels the context via the notify
+	// context; the restart path owns that cancellation, and skipping
+	// it deadlocks WaitIdle forever (the process hangs with every
+	// listener already closed). Order: stop (cancel) → listeners
+	// close → WaitIdle.
+	if restartRequested {
+		stop()
+	}
+
 	// Graceful shutdown: stop the listeners first (relay, plain HTTP,
 	// admin), then wait for the issuance jobs to finish before the
 	// store closes (the deferred st.Close runs last).
