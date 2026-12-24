@@ -49,25 +49,6 @@ If `task` (go-task) is installed on the host, the same commands are:
 
 Install go-task if missing: `scoop install go-task` or `winget install Task.Task`.
 
-### Building on hosts where the Docker CLI is kiri
-
-On this machine the `docker` CLI is the kiri alternative client (0.3.4),
-not the stock one. The compose build path (`docker compose build` or
-`docker compose up --build`, i.e. compose v5.8's bake path) pushes the
-build result to kiri's embedded load registry, and that endpoint fails
-reliably with 502 on Windows (a blob HEAD request fails over the named
-pipe and the daemon logs nothing). Setting `COMPOSE_BAKE=false` does not
-help — compose v5.8 ignores it.
-
-Therefore:
-
-- Always build the image with `docker build -t opentunnel-go:dev .`
-  (or `docker buildx build --load`); plain `docker build` uses the tarball
-  import path, which never touches the broken endpoint and is stable in
-  practice.
-- Start the stack with `docker compose up -d --no-build`.
-- Never use `docker compose build` or `docker compose up --build`.
-
 ### Network / proxy notes
 
 - Host internet access requires a proxy: `HTTP_PROXY`/`HTTPS_PROXY` =
