@@ -1,0 +1,160 @@
+// The setup wizard's configuration steps (M9).
+package admin
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/springeye/opentunnel-go/internal/config"
+	"github.com/springeye/opentunnel-go/internal/limits"
+	"github.com/springeye/opentunnel-go/internal/logging"
+	"github.com/springeye/opentunnel-go/internal/service"
+	"github.com/springeye/opentunnel-go/internal/store"
+)
+
+// newWizardServer is a fresh console with the wizard wired to a temp
+// config file path and a restart callback.
+func newWizardServer(t *testing.T) (*httptest.Server, *http.Client, *store.Store, string, *atomic.Bool) {
+	t.Helper()
+	st, err := store.Open(filepath.Join(t.TempDir(), "admin.db"))
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	t.Cleanup(func() { st.Close() })
+	ring := logging.NewRing(100, "info")
+	limiter := limits.New(st, mustProxies(t), 0, 0, 0, 0, 200)
+	configPath := filepath.Join(t.TempDir(), "sub", "config.json")
+	var restarted atomic.Bool
+	srv, err := New(Options{
+		Store:      st,
+		Tunnels:    service.NewService(st, "localhost"),
+		Limits:     limiter,
+		Ring:       ring,
+		Domain:     "localhost",
+		ConfigFile: configPath,
+		Restart:    func() { restarted.Store(true) },
+	})
+	if err != nil {
+		t.Fatalf("admin.New: %v", err)
+	}
+	httpSrv := newTestHTTP(t, srv)
+	client := anonymousClient(t, httpSrv)
+	return httpSrv, client, st, configPath, &restarted
+}
+
+// wizardCSRF fetches a wizard page and returns its form token.
+func wizardCSRF(t *testing.T, client *http.Client, srv *httptest.Server, path string) string {
+	t.Helper()
+	return setupCSRF(t, client, srv, path)
+}
+
+// runAccountStep registers the first admin through the wizard.
+func runAccountStep(t *testing.T, srv *httptest.Server, client *http.Client) {
+	t.Helper()
+	csrf := wizardCSRF(t, client, srv, "/setup")
+	resp := form(t, srv, "/setup/account", url.Values{
+		"csrf": {csrf}, "username": {"root"}, "password": {testPassword}, "confirm": {testPassword},
+	}, client)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/setup/domain" {
+		t.Fatalf("setup account = %d (%s), want 303 /setup/domain", resp.StatusCode, resp.Header.Get("Location"))
+	}
+}
+
+func TestWizardSkipKeepsLocalIssuer(t *testing.T) {
+	srv, client, _, _, _ := newWizardServer(t)
+	runAccountStep(t, srv, client)
+	csrf := wizardCSRF(t, client, srv, "/setup/domain")
+	resp := form(t, srv, "/setup/domain", url.Values{"csrf": {csrf}, "skip": {"1"}}, client)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/" {
+		t.Fatalf("skip = %d (%s), want 303 /", resp.StatusCode, resp.Header.Get("Location"))
+	}
+}
+
+func TestWizardFullFlowWritesConfigFile(t *testing.T) {
+	srv, client, _, configPath, restarted := newWizardServer(t)
+	runAccountStep(t, srv, client)
+
+	// Step: domain.
+	csrf := wizardCSRF(t, client, srv, "/setup/domain")
+	resp := form(t, srv, "/setup/domain", url.Values{"csrf": {csrf}, "domain": {"Tunnel.Example.com"}}, client)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/setup/dns" {
+		t.Fatalf("domain step = %d (%s)", resp.StatusCode, resp.Header.Get("Location"))
+	}
+
+	// Step: provider, credentials, email (the dnspod branch).
+	csrf = wizardCSRF(t, client, srv, "/setup/dns")
+	resp = form(t, srv, "/setup/dns", url.Values{
+		"csrf":         {csrf},
+		"dns_provider": {"dnspod"},
+		"acme_email":   {"ops@example.com"},
+		"cred_dnspod_id":  {"id-123456"},
+		"cred_dnspod_key": {"key-123456"},
+	}, client)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/setup/confirm" {
+		t.Fatalf("dns step = %d (%s), want 303 /setup/confirm", resp.StatusCode, resp.Header.Get("Location"))
+	}
+
+	// A missing required credential bounces back with an error.
+	csrf = wizardCSRF(t, client, srv, "/setup/dns")
+	resp = form(t, srv, "/setup/dns", url.Values{
+		"csrf": {csrf}, "dns_provider": {"cloudflare"}, "acme_email": {"ops@example.com"},
+		"cred_cloudflare_zone_id": {"zone-123456"},
+	}, client)
+	if loc := resp.Header.Get("Location"); resp.StatusCode != http.StatusSeeOther || !strings.Contains(loc, "error=") {
+		t.Fatalf("incomplete creds = %d (%s), want an error redirect", resp.StatusCode, loc)
+	}
+	resp.Body.Close()
+
+	// Step: confirm renders the summary.
+	csrf = wizardCSRF(t, client, srv, "/setup/confirm")
+
+	// Step: apply — the config file is written and the restart hook fires.
+	csrf = wizardCSRF(t, client, srv, "/setup/confirm")
+	resp = form(t, srv, "/setup/apply", url.Values{"csrf": {csrf}}, client)
+	body := bodyText(resp)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "restarting") {
+		t.Fatalf("apply = %d, want the restarting page", resp.StatusCode)
+	}
+	if !restarted.Load() {
+		// The hook fires in a goroutine after the response; wait briefly.
+		deadline := time.Now().Add(2 * time.Second)
+		for !restarted.Load() && time.Now().Before(deadline) {
+			time.Sleep(10 * time.Millisecond)
+		}
+		if !restarted.Load() {
+			t.Fatalf("the restart hook did not fire")
+		}
+	}
+	raw, err := os.ReadFile(configPath)
+	if err != nil {
+		t.Fatalf("config file missing: %v", err)
+	}
+	var fc config.FileConfig
+	if err := json.Unmarshal(raw, &fc); err != nil {
+		t.Fatalf("config file is not valid JSON: %v", err)
+	}
+	if fc.Issuer != "acme" || fc.Domain != "tunnel.example.com" {
+		t.Fatalf("config file issuer/domain = %s/%s", fc.Issuer, fc.Domain)
+	}
+	if fc.ACMEEmail != "ops@example.com" || fc.DNSProvider != "dnspod" {
+		t.Fatalf("config file acme = %s/%s", fc.ACMEEmail, fc.DNSProvider)
+	}
+	if fc.DNSPodID != "id-123456" || fc.DNSPodKey != "key-123456" {
+		t.Fatalf("config file dnspod = %s/%s", fc.DNSPodID, fc.DNSPodKey)
+	}
+	if info, err := os.Stat(configPath); err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("config file mode = %v (%v), want 600", info.Mode(), err)
+	}
+}

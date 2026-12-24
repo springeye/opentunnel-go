@@ -91,6 +91,12 @@ func (s *Server) Handler() http.Handler {
 	// exists; /setup/status stays up after the restart it triggers.
 	mux.HandleFunc("GET /setup", s.handleSetup)
 	mux.HandleFunc("POST /setup/account", s.handleSetupAccount)
+	mux.Handle("GET /setup/domain", s.auth(CapDashboard, http.HandlerFunc(s.handleSetupDomain)))
+	mux.Handle("POST /setup/domain", s.auth(CapDashboard, http.HandlerFunc(s.handleSetupDomainPost)))
+	mux.Handle("GET /setup/dns", s.auth(CapDashboard, http.HandlerFunc(s.handleSetupDNS)))
+	mux.Handle("POST /setup/dns", s.auth(CapDashboard, http.HandlerFunc(s.handleSetupDNSPost)))
+	mux.Handle("GET /setup/confirm", s.auth(CapDashboard, http.HandlerFunc(s.handleSetupConfirm)))
+	mux.Handle("POST /setup/apply", s.auth(CapDashboard, http.HandlerFunc(s.handleSetupApply)))
 	// User management (M9): admin only.
 	mux.Handle("GET /users", s.auth(CapUsersManage, http.HandlerFunc(s.handleUsers)))
 	mux.Handle("POST /users/new", s.auth(CapUsersManage, http.HandlerFunc(s.handleUserCreate)))

@@ -1,0 +1,43 @@
+{{define "setup_dns.html"}}
+{{template "head" .}}
+<div class="login-card">
+  <h1>Setup · 2 of 3 · Certificate issuance</h1>
+  <p>A real certificate for <strong>{{.Provider}}</strong> is issued for your
+  domain through an ACME DNS-01 challenge. Pick your DNS provider and
+  give it the credentials the challenge needs.</p>
+  {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
+  <form method="post" action="/setup/dns">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label for="dns_provider">DNS provider</label>
+    <select id="dns_provider" name="dns_provider">
+      {{range .Providers}}
+      <option value="{{.Name}}" {{if .Selected}}selected{{end}}>{{.Name}}</option>
+      {{end}}
+    </select>
+    <label for="acme_email">ACME contact email</label>
+    <input type="email" id="acme_email" name="acme_email" value="{{.Email}}" required>
+    {{range .Providers}}
+    <fieldset class="provider-fields" data-provider="{{.Name}}" {{if not .Selected}}hidden{{end}}>
+      <legend>{{.Name}} credentials</legend>
+      {{range .Fields}}
+      <label for="{{.Form}}">{{.Label}}{{if .Optional}} (optional){{end}}</label>
+      <input type="text" id="{{.Form}}" name="{{.Form}}" value="{{.Value}}" {{if not .Optional}}required{{end}}>
+      {{end}}
+    </fieldset>
+    {{end}}
+    <button type="submit">Next: review</button>
+  </form>
+</div>
+<script>
+  // Show only the selected provider's credential fields.
+  var sel = document.getElementById('dns_provider');
+  function sync() {
+    document.querySelectorAll('.provider-fields').forEach(function (fs) {
+      fs.hidden = fs.getAttribute('data-provider') !== sel.value;
+    });
+  }
+  sel.addEventListener('change', sync);
+  sync();
+</script>
+{{template "foot" .}}
+{{end}}

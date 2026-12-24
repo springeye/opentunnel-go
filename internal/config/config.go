@@ -113,6 +113,12 @@ type Config struct {
 	HuaweiZoneID                string
 	IssuanceConcurrency         int
 	IssuanceRetryDelayMS        int
+
+	// ConfigFilePath is the config file that was consulted (M9,
+	// CONFIG_FILE or config.json next to the database file).
+	ConfigFilePath string
+	// LoadedFromFile is true when that file existed and was applied.
+	LoadedFromFile bool
 }
 
 // envOr returns the environment variable value or the fallback.
@@ -124,7 +130,10 @@ func envOr(key, fallback string) string {
 }
 
 // Load parses configuration from the environment and command-line flags.
-// Flags, when explicitly set, override environment values.
+// Flags, when explicitly set, override environment values. The config
+// file (CONFIG_FILE, default config.json next to the database file)
+// sits between the two: explicitly set environment variables win over
+// the file, and the file wins over the built-in defaults.
 func Load(args []string) (*Config, error) {
 	cfg := &Config{
 		Domain:              envOr("OPENTUNNEL_DOMAIN", "localhost"),
@@ -223,6 +232,7 @@ func Load(args []string) (*Config, error) {
 	}
 
 	fs := flag.NewFlagSet("opentunnel-server", flag.ContinueOnError)
+	fs.StringVar(&cfg.ConfigFilePath, "config-file", envOr("CONFIG_FILE", ""), "configuration file written by the setup wizard (CONFIG_FILE; default: config.json next to the database file)")
 	fs.StringVar(&cfg.Domain, "domain", cfg.Domain, "public domain (OPENTUNNEL_DOMAIN)")
 	fs.StringVar(&cfg.TLSListen, "tls-listen", cfg.TLSListen, "TLS listen address (TLS_LISTEN)")
 	fs.StringVar(&cfg.HTTPListen, "http-listen", cfg.HTTPListen, "HTTP listen address (HTTP_LISTEN)")
@@ -275,6 +285,14 @@ func Load(args []string) (*Config, error) {
 
 	if err := fs.Parse(args); err != nil {
 		return nil, fmt.Errorf("parse flags: %w", err)
+	}
+	// Config file (M9): CONFIG_FILE, else -config-file, else
+	// config.json next to the database file. Applied only where the
+	// environment did not explicitly set the variable and the flag
+	// was not explicitly given, so the documented priority holds:
+	// explicit env > config file > defaults, flags above all.
+	if err := applyConfigFile(cfg, fs); err != nil {
+		return nil, err
 	}
 	// LOCAL_CA_VALIDITY_DAYS: a validity at or below the renewal
 	// window (30 days) plus its spread would make renewAt land in the

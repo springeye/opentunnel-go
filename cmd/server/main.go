@@ -62,6 +62,9 @@ func run() error {
 		"database", cfg.DatabaseFile,
 		"issuer", cfg.Issuer,
 	)
+	if cfg.LoadedFromFile {
+		logger.Info("configuration loaded from config file", "path", cfg.ConfigFilePath)
+	}
 	if cfg.AdminListen != "off" {
 		logger.Info("admin console accounts: the first visit to /setup creates the admin account",
 			"admin_listen", cfg.AdminListen)
@@ -242,12 +245,13 @@ func run() error {
 	adminErr := make(chan error, 1)
 	if cfg.AdminListen != "off" {
 		console, err := admin.New(admin.Options{
-			Store:   st,
-			Tunnels: tunnels,
-			Bridges: bridges,
-			Limits:  limiter,
-			Ring:    ring,
-			Domain:  cfg.Domain,
+			Store:      st,
+			Tunnels:    tunnels,
+			Bridges:    bridges,
+			Limits:     limiter,
+			Ring:       ring,
+			Domain:     cfg.Domain,
+			ConfigFile: cfg.ConfigFilePath,
 		})
 		if err != nil {
 			return err
