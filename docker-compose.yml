@@ -3,18 +3,41 @@ services:
     build: .
     image: opentunnel-go:dev
     environment:
-      OPENTUNNEL_DOMAIN: localhost
+      OPENTUNNEL_DOMAIN: ${OPENTUNNEL_DOMAIN:-localhost}
       LOG_LEVEL: info
       LOG_FORMAT: json
       DATABASE_FILE: /data/opentunnel.db
       # Local development keeps the plaintext API on 8080. The default
       # is "serve"; upstream production runs "redirect" (HTTP 301 to
       # HTTPS on this port, /health still 200).
-      HTTP_MODE: serve
+      HTTP_MODE: ${HTTP_MODE:-serve}
       # The CA certificate lands on the volume (host ./data/local-ca.pem);
       # the bare default is ./data/local-ca.pem relative to the workdir.
       LOCAL_CA_FILE: /data/local-ca.pem
-      # ISSUER: local
+      ISSUER: ${ISSUER:-local}
+      # ACME issuance variables. All default to empty: the "local" issuer
+      # needs zero configuration, so plain `docker compose up -d server`
+      # works out of the box. Set them in the shell (or an env file) to
+      # switch to standard ACME issuance; see docs/deploy.md and AGENTS.md.
+      ACME_EMAIL: ${ACME_EMAIL:-}
+      DNS_PROVIDER: ${DNS_PROVIDER:-}
+      DNS_HOOK: ${DNS_HOOK:-}
+      CHALLTESTSRV_URL: ${CHALLTESTSRV_URL:-}
+      ACME_URL: ${ACME_URL:-}
+      ACME_EAB_KID: ${ACME_EAB_KID:-}
+      ACME_EAB_HMAC_KEY: ${ACME_EAB_HMAC_KEY:-}
+      ACME_CA_BUNDLE: ${ACME_CA_BUNDLE:-}
+      DNSPOD_ID: ${DNSPOD_ID:-}
+      DNSPOD_KEY: ${DNSPOD_KEY:-}
+      ALIYUN_ACCESS_KEY_ID: ${ALIYUN_ACCESS_KEY_ID:-}
+      ALIYUN_ACCESS_KEY_SECRET: ${ALIYUN_ACCESS_KEY_SECRET:-}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+      AWS_SESSION_TOKEN: ${AWS_SESSION_TOKEN:-}
+      AWS_ROUTE53_HOSTED_ZONE_ID: ${AWS_ROUTE53_HOSTED_ZONE_ID:-}
+      HUAWEI_ACCESS_KEY: ${HUAWEI_ACCESS_KEY:-}
+      HUAWEI_SECRET_KEY: ${HUAWEI_SECRET_KEY:-}
+      HUAWEI_ZONE_ID: ${HUAWEI_ZONE_ID:-}
       ADMIN_LISTEN: ${ADMIN_LISTEN:-off}
       ADMIN_TOKEN: ${ADMIN_TOKEN:-}
     volumes:
