@@ -76,6 +76,8 @@ curl --resolve '<route>.<id>.localhost:8443:127.0.0.1' \
 
 ## 文档
 
+本文档亦有网站版本：<https://springeye.github.io/opentunnel-go/>
+
 VPS/NAS 生产部署只需三条命令和一个浏览器向导——见
 [部署指南](docs/deploy.zh-CN.md)。
 

@@ -83,6 +83,9 @@ curl --resolve '<route>.<id>.localhost:8443:127.0.0.1' \
 
 ## Documentation
 
+This documentation is also available as a website:
+<https://springeye.github.io/opentunnel-go/>
+
 For VPS/NAS production deployment, three commands and a browser
 wizard are all you need — see the [Deployment guide](docs/deploy.md).
 

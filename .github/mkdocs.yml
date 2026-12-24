@@ -1,0 +1,95 @@
+# MkDocs site configuration.
+#
+# NOTE on placement: this file lives in .github/ (not the repo root)
+# because MkDocs >= 1.6 forbids both the config file and the site
+# output from sitting inside `docs_dir`, and the docs root here is the
+# whole repository (`docs_dir: ..` — README, docs/, community files).
+# Everything that is not documentation is excluded via `exclude_docs`
+# below; the site is built to ../../site-build (a sibling of the repo)
+# and the Pages workflow moves it into the workspace for upload.
+site_name: "opentunnel-go"
+site_description: >
+  A single-binary Go reimplementation of the anomalyco/opentunnel
+  blind-TLS tunnel server, fully interoperable with the official clients.
+site_url: "https://springeye.github.io/opentunnel-go/"
+repo_url: "https://github.com/springeye/opentunnel-go"
+repo_name: "springeye/opentunnel-go"
+copyright: "MIT Licensed"
+
+# The whole repository is the docs root (README, docs/, community
+# files); everything that is not documentation is excluded below.
+# Paths are relative to docs_dir (the repository root). The site
+# output goes OUTSIDE the repository (it may not live inside
+# docs_dir) — ../../site-build relative to this config file, i.e. a
+# sibling of the repository checkout.
+docs_dir: ..
+site_dir: ../../site-build
+exclude_docs: |
+  cmd/
+  internal/
+  e2e/
+  testdata/
+  scripts/
+  spec/
+  data/
+  data-backups/
+  .github/
+  .scratch/
+  .git/
+  node_modules/
+  AGENTS.md
+  AGENTS.local.md
+  Dockerfile
+  Dockerfile.debug
+  docker-compose.yml
+  docker-compose.prod.yml
+  docker-compose.override.yml
+  docker-compose.passthrough.yml
+  *.conf
+  .env.example
+  .gitignore
+  .dockerignore
+  .env
+  Taskfile.yml
+  pebble-config-eab.json
+  go.mod
+  go.sum
+  mkdocs.yml
+  site/
+  site-build/
+  debug.log
+  *.db
+  *.db-wal
+  *.db-shm
+
+theme:
+  name: material
+  features:
+    - content.code.copy
+    - navigation.sections
+
+# zh-CN counterparts are listed alongside their English pages (no
+# separate language section): each page links to the other language at
+# the top.
+nav:
+  - Home:
+      - README.md
+  - Guides:
+      - docs/deploy.md
+      - docs/deploy.zh-CN.md
+      - docs/configuration.md
+      - docs/configuration.zh-CN.md
+      - docs/acme.md
+      - docs/acme.zh-CN.md
+      - docs/admin-console.md
+      - docs/admin-console.zh-CN.md
+  - Community:
+      - CHANGELOG.md
+      - CHANGELOG.zh-CN.md
+      - CONTRIBUTING.md
+      - CONTRIBUTING.zh-CN.md
+      - SECURITY.md
+      - SECURITY.zh-CN.md
+      - CODE_OF_CONDUCT.md
+      - CODE_OF_CONDUCT.zh-CN.md
+      - LICENSE

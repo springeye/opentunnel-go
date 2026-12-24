@@ -26,6 +26,9 @@ e2e/opentunnel-*
 # Private local instructions (not committed)
 AGENTS.local.md
 
+# MkDocs build output
+site/
+
 # Local debug artifacts
 .admin-token.txt
 debug.log
