@@ -92,6 +92,54 @@ func TestDNSPodCreateTXTIdempotent(t *testing.T) {
 	}
 }
 
+// An empty listing (status code 10, sent as a JSON number, as a real
+// DNSPod response on a fresh domain with no records) counts as "no
+// existing record": create proceeds and succeeds.
+func TestDNSPodCreateTXTEmptyListCode(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch strings.TrimPrefix(r.URL.Path, "/") {
+		case "Record.List":
+			// The code arrives as a JSON number, not a string.
+			fmt.Fprint(w, `{"status":{"code":10,"message":"记录列表为空"}}`)
+		case "Record.Create":
+			if form := parseForm(t, r); form.Get("domain") != "example.com" ||
+				form.Get("sub_domain") != "_acme-challenge" {
+				t.Errorf("create form = %v", form)
+			}
+			fmt.Fprint(w, `{`+okStatus+`,"record":{"id":"55","name":"_acme-challenge","status":"enable"}}`)
+		default:
+			t.Errorf("unexpected action %s", r.URL.Path)
+		}
+	}))
+	defer server.Close()
+	provider := NewDNSPod(server.URL, "123", "key")
+	record, err := provider.CreateTXT("_acme-challenge.example.com", "the value")
+	if err != nil {
+		t.Fatalf("CreateTXT: %v", err)
+	}
+	if record.ID != "55" {
+		t.Fatalf("record ID = %q, want 55", record.ID)
+	}
+}
+
+// An empty-listing look-alike that is not the empty code (an
+// unrelated error) still fails the create.
+func TestDNSPodCreateTXTListError(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch strings.TrimPrefix(r.URL.Path, "/") {
+		case "Record.List":
+			fmt.Fprint(w, `{"status":{"code":"3","message":"未知错误"}}`)
+		default:
+			t.Errorf("unexpected action %s", r.URL.Path)
+		}
+	}))
+	defer server.Close()
+	provider := NewDNSPod(server.URL, "123", "key")
+	if _, err := provider.CreateTXT("_acme-challenge.example.com", "the value"); err == nil {
+		t.Fatal("CreateTXT should fail on a non-empty-list Record.List error")
+	}
+}
+
 // The exists status code (104) counts as created; the record is then
 // looked up for its ID.
 func TestDNSPodCreateTXTExistsCode(t *testing.T) {

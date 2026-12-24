@@ -16,8 +16,13 @@ import (
 const dnspodAPI = "https://dnsapi.cn"
 
 // DNSPod's "record already exists" status code (create is idempotent
-// through it, like Cloudflare's identical-record error).
-const dnspodRecordExists = "104"
+// through it, like Cloudflare's identical-record error) and "empty
+// record list" code (a listing with no matching records — a result
+// set, not a failure).
+const (
+	dnspodRecordExists = "104"
+	dnspodEmptyList    = "10"
+)
 
 // NewDNSPod builds the DNSPod traditional-API provider. api is the
 // endpoint (overridden in tests); id and key are the DNSPod token's
@@ -32,12 +37,29 @@ type dnspod struct {
 	key string
 }
 
-// dnspodStatus is every DNSPod response's status object; its code is
-// a JSON number but arrives as a string in listings' fields, so it is
-// decoded as string.
+// dnspodStatus is every DNSPod response's status object. The code is
+// documented as a string but some endpoints send it as a JSON
+// number, so both forms decode.
 type dnspodStatus struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
+}
+
+func (s *dnspodStatus) UnmarshalJSON(raw []byte) error {
+	var decoded struct {
+		Code    json.RawMessage `json:"code"`
+		Message string          `json:"message"`
+	}
+	if err := json.Unmarshal(raw, &decoded); err != nil {
+		return err
+	}
+	s.Message = decoded.Message
+	var number float64
+	if len(decoded.Code) == 0 || json.Unmarshal(decoded.Code, &number) != nil {
+		return json.Unmarshal(decoded.Code, &s.Code)
+	}
+	s.Code = fmt.Sprintf("%d", int64(number))
+	return nil
 }
 
 type dnspodRecord struct {
@@ -133,6 +155,12 @@ func (d *dnspod) locate(name, value string) (recordID, zone, sub string, ok bool
 		switch parsed.Status.Code {
 		case "6", "7", "8", "13", "21", "-15":
 			continue
+		}
+		// An empty listing (10) means the zone answered but has no
+		// matching records — a fresh domain's first challenge lands
+		// here; it is a result set, not a failure.
+		if parsed.Status.Code == dnspodEmptyList {
+			return "", pair[0], pair[1], true, nil // zone found, record absent
 		}
 		if parsed.Status.Code != "1" {
 			return "", "", "", false, fmt.Errorf("DNSPod Record.List failed: %s (%s)", parsed.Status.Message, parsed.Status.Code)
