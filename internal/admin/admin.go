@@ -41,7 +41,12 @@ type Options struct {
 	Ring       *logging.Ring
 	Domain     string
 	ConfigFile string
-	Restart    func()
+	// Issuer is the effective ISSUER ("local" or "acme") and ACMEURL
+	// the effective ACME_URL: the setup status page reports which
+	// directory the certificate comes from (staging or production).
+	Issuer  string
+	ACMEURL string
+	Restart func()
 }
 
 // Server is the admin console.
@@ -53,6 +58,8 @@ type Server struct {
 	ring       *logging.Ring
 	domain     string
 	configFile string
+	issuer     string
+	acmeURL    string
 	restart    func()
 	tmpl       *template.Template
 	sessions   map[string]*adminSession
@@ -73,6 +80,8 @@ func New(opts Options) (*Server, error) {
 		ring:       opts.Ring,
 		domain:     strings.ToLower(opts.Domain),
 		configFile: opts.ConfigFile,
+		issuer:     opts.Issuer,
+		acmeURL:    opts.ACMEURL,
 		restart:    opts.Restart,
 		tmpl:       tmpl,
 		sessions:   make(map[string]*adminSession),

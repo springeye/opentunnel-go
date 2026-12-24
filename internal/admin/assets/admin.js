@@ -93,9 +93,10 @@
   });
 
   // --- setup apply progress: poll /setup/status/json every 2s and
-  // move the timeline along; a network failure or 5xx (the restart
-  // breaks the connection) shows a reconnecting note, while a 404
-  // means the server cleared the marker — the wizard is done.
+  // move the timeline along. Terminal states come from the JSON's
+  // server-computed phase alone: "ready" is a stored certificate,
+  // "failed" a gave-up server job, "issuing" keeps polling. A 404 or
+  // network error is NEVER success: it shows a neutral refresh note.
   var progress = document.getElementById("progress");
   if (progress && window.SETUP_PROGRESS) {
     var phases = ["saved", "restarting", "issuing", "ready"];
@@ -103,65 +104,87 @@
     var actions = document.getElementById("progress-actions");
     var reconnect = document.getElementById("reconnect");
     var misses = 0;
+    var stopped = false;
+
+    function errText(data) {
+      return data && data.last_error ? tr("th_last_error") + ": " + data.last_error : "";
+    }
+
+    function retryIn(data) {
+      if (!data || !data.next_retry_at) return "";
+      var ms = data.next_retry_at - Date.now();
+      if (ms <= 0) return tr("next_retry_n").replace("%s", "<1m");
+      var s = Math.round(ms / 1000);
+      if (s < 90) return tr("next_retry_n").replace("%s", s + "s");
+      return tr("next_retry_n").replace("%s", Math.round(s / 60) + "m");
+    }
 
     function render(phase, data) {
       var failed = phase === "failed";
-      var upto = failed ? 3 : phases.indexOf(phase === "ready" ? "ready" : phase);
-      if (phase === "issuing") upto = 2;
+      var upto = phases.indexOf(phase === "ready" ? "ready" : "issuing");
+      if (phase === "restarting") upto = 1;
       progress.querySelectorAll(".step").forEach(function (li) {
         var at = phases.indexOf(li.dataset.phase);
         li.classList.remove("done", "current", "failed");
-        if (at < upto) li.classList.add("done");
-        else if (at === upto) li.classList.add(failed ? "failed" : "current");
         if (li.dataset.phase === "saved") li.classList.add("done");
+        else if (at < upto) li.classList.add("done");
+        else if (at === upto) li.classList.add(failed ? "failed" : "current");
       });
       detail.textContent = "";
       actions.textContent = "";
+      var cause = errText(data);
       if (phase === "ready") {
-        detail.textContent = "";
         var link = document.createElement("a");
         link.href = "/login";
         link.className = "button";
         link.textContent = tr("status_sign_in");
         actions.appendChild(link);
       } else if (failed) {
-        detail.textContent = tr("phase_failed");
+        detail.textContent = tr("phase_failed") + (cause ? " — " + cause : "");
+        var hint = document.createElement("p");
+        hint.className = "empty";
+        hint.textContent = tr("failed_restart_hint");
+        actions.appendChild(hint);
+        var retry = document.createElement("button");
+        retry.type = "button";
+        retry.className = "button";
+        retry.textContent = tr("retry");
+        retry.addEventListener("click", function () { window.location.reload(); });
+        actions.appendChild(retry);
+        stopped = true; // terminal: no further polling
       } else if (phase === "issuing") {
-        detail.textContent = tr("phase_issuing");
+        detail.textContent = tr("phase_issuing") + (cause ? " — " + cause : "");
+        var when = retryIn(data);
+        if (when) detail.textContent += " (" + when + ")";
       }
     }
 
     function poll() {
+      if (stopped) return;
       fetch(window.SETUP_PROGRESS).then(function (r) {
-        // A 404 is the completion signal, not a disconnect: the
-        // server clears the public status marker once the certificate
-        // is ready, and the JSON endpoint (and the page) then 404 by
-        // design. Never treat it as "connection lost".
-        if (r.status === 404) return { phase: "ready", done: true };
         if (!r.ok) throw new Error("status " + r.status);
         return r.json();
       }).then(function (data) {
-        if (!data) return; // polling stopped
         reconnect.hidden = true;
         misses = 0;
-        // All issuance work finished and nothing is pending, but the
-        // certificate never landed: the issuance gave up — a terminal
-        // failure, not an ongoing issue.
-        var phase = data.phase;
-        if (phase === "issuing" && data.pending <= 0 && data.failed > 0) phase = "failed";
-        render(phase, data);
-        if (data.done) return; // completion via cleared marker: stop polling
-        if (phase === "issuing" && data.pending > 0) {
-          detail.textContent = (T.pending_jobs_n || "%d job(s) pending").replace("%d", data.pending);
+        render(data.phase, data);
+        if (data.phase === "issuing") setTimeout(poll, 2000);
+        else if (data.phase === "ready") toast(tr("js_saved"), "ok");
+      }).catch(function (err) {
+        // A 404 means the public status endpoint is closed (the marker
+        // was retired after a sign-in): it is NOT completion. Say so
+        // neutrally and stop — never report success from a missing
+        // answer. Any other failure is the restart gap: keep trying.
+        if (err && err.message === "status 404") {
+          stopped = true;
+          reconnect.hidden = true;
+          detail.textContent = tr("js_setup_refresh");
+          return;
         }
-        if (phase === "issuing") setTimeout(poll, 2000);
-        else if (phase === "ready") toast(tr("js_saved"), "ok");
-      }).catch(function () {
-        // The server restarts under us: the endpoint drops for a few
-        // seconds. Keep trying; tell the visitor why it is silent.
         misses++;
         reconnect.hidden = misses < 2;
         if (misses < 30) setTimeout(poll, 2000);
+        else detail.textContent = tr("js_setup_refresh");
       });
     }
     poll();

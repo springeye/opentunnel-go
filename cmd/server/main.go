@@ -258,6 +258,8 @@ func run() error {
 			Ring:       ring,
 			Domain:     cfg.Domain,
 			ConfigFile: cfg.ConfigFilePath,
+			Issuer:     cfg.Issuer,
+			ACMEURL:    cfg.ACMEURL,
 			Restart: func() {
 				select {
 				case restartCh <- struct{}{}:

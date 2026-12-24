@@ -471,6 +471,34 @@ func (s *Store) AllJobs(ctx context.Context, limit int) ([]JobRow, error) {
 	return out, rows.Err()
 }
 
+// LatestServerJob reads the newest job for the API domain's own
+// certificate — the setup status page's terminal-state source: its
+// status/attempts/last error/run-at tell issuing from gave-up. Nil
+// when no server job was ever queued.
+func (s *Store) LatestServerJob(ctx context.Context) (*JobRow, error) {
+	row := s.db.QueryRowContext(ctx, `SELECT certificate_id, tunnel_id, kind, status, attempts,
+			run_at, lease_owner, lease_until, last_error, created_at
+		FROM jobs WHERE kind = 'server'
+		ORDER BY created_at DESC, certificate_id LIMIT 1`)
+	var j JobRow
+	var tunnelID, leaseOwner, lastError sql.NullString
+	var leaseUntil sql.NullInt64
+	err := row.Scan(&j.CertificateID, &tunnelID, &j.Kind, &j.Status, &j.Attempts,
+		&j.RunAtMS, &leaseOwner, &leaseUntil, &lastError, &j.CreatedAtMS)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("latest server job: %w", err)
+	}
+	j.TunnelID = tunnelID.String
+	j.LeaseOwner = leaseOwner.String
+	j.LeaseUntilMS = leaseUntil.Int64
+	j.LastError = lastError.String
+	j.Kind = ParseJobKind(string(j.Kind))
+	return &j, nil
+}
+
 func nullable(value string) any {
 	if value == "" {
 		return nil

@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -223,5 +224,231 @@ func TestSetupStatusReadyShowsExpiry(t *testing.T) {
 	marker, _, err := st.GetMeta(t.Context(), setupMarkerKey)
 	if err != nil || marker != setupMarkerValue {
 		t.Fatalf("marker after ready render = %q (%v), want still pending", marker, err)
+	}
+}
+
+// statusJSON decodes one /setup/status/json answer.
+type statusJSON struct {
+	Phase       string `json:"phase"`
+	Expiry      string `json:"expiry"`
+	Attempts    int    `json:"attempts"`
+	LastError   string `json:"last_error"`
+	NextRetryAt int64  `json:"next_retry_at"`
+	Pending     int64  `json:"pending"`
+	Failed      int64  `json:"failed"`
+	Directory   string `json:"directory"`
+}
+
+// newStatusServer is a console configured for ACME against the given
+// directory URL, with an anonymous client (the status endpoints are
+// public while the marker is set).
+func newStatusServer(t *testing.T, acmeURL string) (*httptest.Server, *http.Client, *store.Store) {
+	t.Helper()
+	st, err := store.Open(filepath.Join(t.TempDir(), "status.db"))
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	t.Cleanup(func() { st.Close() })
+	mustCreateUser(t, st, testUsername, RoleAdmin)
+	ring := logging.NewRing(100, "info")
+	limiter := limits.New(st, mustProxies(t), 0, 0, 0, 0, 200)
+	srv, err := New(Options{
+		Store:   st,
+		Tunnels: service.NewService(st, "localhost"),
+		Limits:  limiter,
+		Ring:    ring,
+		Domain:  "localhost",
+		Issuer:  "acme",
+		ACMEURL: acmeURL,
+	})
+	if err != nil {
+		t.Fatalf("admin.New: %v", err)
+	}
+	httpSrv := httptest.NewServer(srv.Handler())
+	t.Cleanup(httpSrv.Close)
+	return httpSrv, anonymousClient(t, httpSrv), st
+}
+
+// seedServerCertificate stores the API domain's record; withCSR is
+// the CSR the stored issuance must match.
+func seedServerCertificate(t *testing.T, st *store.Store, withCertificate bool) {
+	t.Helper()
+	cert, expiry := "", ""
+	if withCertificate {
+		cert, expiry = "-----BEGIN CERTIFICATE-----", "2027-03-24T00:00:00.000Z"
+	}
+	if _, err := st.CreateServerCertificate(t.Context(), "localhost", store.ServerCertificate{
+		PrivateKey:  "k",
+		CSR:         "csr",
+		Certificate: cert,
+		Expiry:      expiry,
+	}, time.Now().UnixMilli()); err != nil {
+		t.Fatalf("CreateServerCertificate: %v", err)
+	}
+}
+
+// TestSetupStatusJSONPhasesIsServerTruth: the JSON's terminal states
+// are computed from the store — a pending server job is issuing (with
+// its attempts, last error and next run-at), a gave-up one is failed,
+// and only a stored certificate is ready. The directory (production
+// vs staging) travels along.
+func TestSetupStatusJSONPhasesIsServerTruth(t *testing.T) {
+	srv, client, st := newStatusServer(t, "https://acme-v02.api.letsencrypt.org/directory")
+	if err := st.SetMeta(t.Context(), setupMarkerKey, setupMarkerValue); err != nil {
+		t.Fatalf("set marker: %v", err)
+	}
+	seedServerCertificate(t, st, false)
+
+	getJSON := func() statusJSON {
+		t.Helper()
+		resp, err := client.Get(srv.URL + "/setup/status/json")
+		if err != nil {
+			t.Fatalf("GET status/json: %v", err)
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("GET status/json = %d, want 200", resp.StatusCode)
+		}
+		var payload statusJSON
+		if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+			t.Fatalf("decode status/json: %v", err)
+		}
+		return payload
+	}
+
+	// Issuing: a pending server job that failed twice already, next
+	// retry in a minute. The runner records attempts/errors through
+	// claim + retry, so seed it the same way.
+	runAt := time.Now().Add(time.Minute).UnixMilli()
+	if _, err := st.AddJob(t.Context(), store.Job{
+		CertificateID: "server_x",
+		Kind:          store.JobServer,
+		Identifiers:   []string{"localhost"},
+		CSR:           "csr",
+		CreatedAtMS:   time.Now().UnixMilli(),
+	}, time.Now().UnixMilli()); err != nil {
+		t.Fatalf("AddJob: %v", err)
+	}
+	if _, err := st.ClaimJob(t.Context(), "server_x", "test-owner", time.Now().UnixMilli()); err != nil {
+		t.Fatalf("ClaimJob: %v", err)
+	}
+	if ok, err := st.RetryJob(t.Context(), "server_x", "test-owner", 2, runAt,
+		"connection reset by the ACME peer", time.Now().UnixMilli()); !ok || err != nil {
+		t.Fatalf("RetryJob: %v (%v)", ok, err)
+	}
+	payload := getJSON()
+	if payload.Phase != "issuing" || payload.Attempts != 2 ||
+		payload.LastError != "connection reset by the ACME peer" ||
+		payload.NextRetryAt != runAt || payload.Directory != "production" {
+		t.Fatalf("issuing payload = %+v", payload)
+	}
+
+	// Failed: the same job gave up. The retry is in the future; claim
+	// from past it.
+	if _, err := st.ClaimJob(t.Context(), "server_x", "test-owner", runAt+1); err != nil {
+		t.Fatalf("ClaimJob (failed state): %v", err)
+	}
+	if ok, err := st.FinishJob(t.Context(), "server_x", "test-owner", "failed",
+		"gave up after the retry window", time.Now().UnixMilli()); !ok || err != nil {
+		t.Fatalf("FinishJob: %v (%v)", ok, err)
+	}
+	payload = getJSON()
+	if payload.Phase != "failed" || payload.LastError != "gave up after the retry window" || payload.Attempts != 2 {
+		t.Fatalf("failed payload = %+v", payload)
+	}
+
+	// Ready: the certificate lands.
+	if err := st.SaveServerCertificate(t.Context(), "localhost", store.ServerCertificate{
+		CSR:         "csr",
+		Certificate: "-----BEGIN CERTIFICATE-----",
+		Expiry:      "2027-03-24T00:00:00.000Z",
+	}, time.Now().UnixMilli()); err != nil {
+		t.Fatalf("SaveServerCertificate: %v", err)
+	}
+	payload = getJSON()
+	if payload.Phase != "ready" || payload.Expiry == "" || payload.Directory != "production" {
+		t.Fatalf("ready payload = %+v", payload)
+	}
+}
+
+// TestSetupStatusJSONDirectoryStaging reports the staging directory.
+func TestSetupStatusJSONDirectoryStaging(t *testing.T) {
+	srv, client, st := newStatusServer(t, "https://acme-staging-v02.api.letsencrypt.org/directory")
+	if err := st.SetMeta(t.Context(), setupMarkerKey, setupMarkerValue); err != nil {
+		t.Fatalf("set marker: %v", err)
+	}
+	resp, err := client.Get(srv.URL + "/setup/status/json")
+	if err != nil {
+		t.Fatalf("GET status/json: %v", err)
+	}
+	defer resp.Body.Close()
+	var payload statusJSON
+	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if payload.Directory != "staging" {
+		t.Fatalf("directory = %q, want staging", payload.Directory)
+	}
+}
+
+// TestSetupMarkerClearedOnLogin: the public status endpoints stay up
+// until the operator signs in — the login clears the marker.
+func TestSetupMarkerClearedOnLogin(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "login.db"))
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	t.Cleanup(func() { st.Close() })
+	mustCreateUser(t, st, testUsername, RoleAdmin)
+	ring := logging.NewRing(100, "info")
+	limiter := limits.New(st, mustProxies(t), 0, 0, 0, 0, 200)
+	srv, err := New(Options{
+		Store:   st,
+		Tunnels: service.NewService(st, "localhost"),
+		Limits:  limiter,
+		Ring:    ring,
+		Domain:  "localhost",
+	})
+	if err != nil {
+		t.Fatalf("admin.New: %v", err)
+	}
+	httpSrv := httptest.NewServer(srv.Handler())
+	t.Cleanup(httpSrv.Close)
+	client := anonymousClient(t, httpSrv)
+
+	if err := st.SetMeta(t.Context(), setupMarkerKey, setupMarkerValue); err != nil {
+		t.Fatalf("set marker: %v", err)
+	}
+	// The JSON endpoint answers while the marker is pending.
+	resp, err := client.Get(httpSrv.URL + "/setup/status/json")
+	if err != nil {
+		t.Fatalf("GET status/json: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status/json with the marker = %d, want 200", resp.StatusCode)
+	}
+
+	// Sign in through the real form.
+	csrf := setupCSRF(t, client, httpSrv, "/login")
+	resp = form(t, httpSrv, "/login", url.Values{
+		"csrf": {csrf}, "username": {testUsername}, "password": {testPassword},
+	}, client)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("login = %d, want 303", resp.StatusCode)
+	}
+	marker, _, err := st.GetMeta(t.Context(), setupMarkerKey)
+	if err != nil || marker != "done" {
+		t.Fatalf("marker after login = %q (%v), want done", marker, err)
+	}
+	// And the endpoint is closed again.
+	resp, err = client.Get(httpSrv.URL + "/setup/status/json")
+	if err != nil {
+		t.Fatalf("GET status/json after login: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("status/json after login = %d, want 404", resp.StatusCode)
 	}
 }

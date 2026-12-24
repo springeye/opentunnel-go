@@ -1,12 +1,14 @@
 // The post-restart status page (M9, M10): while the setup marker is
 // set, /setup/status is public and reports the API domain
 // certificate's issuance state; /setup/status/json serves the same
-// state as JSON for the apply page's polling. The new process clears
-// the marker once the certificate is ready (or the operator signs
-// in): the JSON and logs endpoints then 404 like the rest of /setup
-// (the front end reads that 404 as completion), while the page itself
-// keeps serving the completion state as long as the certificate is
-// ready, so a manual reload does not hit a bare 404.
+// state as JSON for the apply page's polling. Terminal states are
+// decided from server data only — the stored server certificate makes
+// "ready", a gave-up server job makes "failed", anything else still
+// in flight is "issuing". The marker stays set until the operator
+// signs in to the console (auth clears it), so the public page keeps
+// working through the whole wait; once retired, the JSON and logs
+// endpoints 404 like the rest of /setup, while the page itself keeps
+// serving the completion state as long as the certificate is ready.
 package admin
 
 import (
@@ -19,25 +21,45 @@ import (
 )
 
 // setupMarkerKey gates the public status page; the marker is set when
-// the wizard applies and cleared when the certificate is ready or the
-// operator signs in.
+// the wizard applies and cleared when the operator signs in.
 const (
 	setupMarkerKey   = "setup_wizard_status"
 	setupMarkerValue = "pending"
 )
 
 // setupPhase is one JSON status snapshot for the apply page's poller.
+// Everything the front end needs to tell the terminal states apart is
+// server-computed; it never infers a state from a missing response.
 type setupPhase struct {
-	Phase   string `json:"phase"`            // restarting | issuing | ready
-	Expiry  string `json:"expiry,omitempty"` // ready: the expiry timestamp
-	Pending int64  `json:"pending"`          // issuing: pending issuance jobs
-	Failed  int64  `json:"failed"`           // issuing: permanently failed jobs
+	Phase       string `json:"phase"`                    // restarting | issuing | failed | ready
+	Expiry      string `json:"expiry,omitempty"`         // ready: the expiry timestamp
+	Attempts    int    `json:"attempts,omitempty"`       // issuing/failed: failed attempts so far
+	LastError   string `json:"last_error,omitempty"`     // issuing/failed: the recorded cause
+	NextRetryAt int64  `json:"next_retry_at,omitempty"`  // issuing: Unix ms of the pending job's run-at
+	Pending     int64  `json:"pending"`                  // issuing: pending issuance jobs
+	Failed      int64  `json:"failed"`                   // issuing: permanently failed jobs
+	Directory   string `json:"directory,omitempty"`      // staging | production (issuer=acme only)
+}
+
+// acmeDirectory names the ACME directory the server is configured
+// against: empty without ACME, "staging" for any staging URL,
+// "production" otherwise.
+func (s *Server) acmeDirectory() string {
+	if s.issuer != "acme" {
+		return ""
+	}
+	if strings.Contains(strings.ToLower(s.acmeURL), "staging") {
+		return "staging"
+	}
+	return "production"
 }
 
 // setupPhaseFor computes the current phase. The marker (set/cleared)
-// is the caller's concern.
+// is the caller's concern. The order matters: a stored certificate
+// wins even while another job lingers, then a gave-up server job is
+// the terminal failure, and only what remains is still issuing.
 func (s *Server) setupPhase(r *http.Request) setupPhase {
-	phase := setupPhase{Phase: "issuing"}
+	phase := setupPhase{Phase: "issuing", Directory: s.acmeDirectory()}
 	users, err := s.store.CountUsers(r.Context())
 	if err != nil || users == 0 {
 		// The restart has not finished bringing the console back up.
@@ -49,12 +71,29 @@ func (s *Server) setupPhase(r *http.Request) setupPhase {
 		phase.Phase = "restarting"
 		return phase
 	}
-	switch {
-	case cert != nil && cert.Certificate != "":
+	if cert != nil && cert.Certificate != "" {
 		phase.Phase = "ready"
 		phase.Expiry = fmtTime(cert.Expiry)
-	default:
-		phase.Pending, _, phase.Failed, _, _ = s.store.JobStatusCounts(r.Context())
+		return phase
+	}
+	job, err := s.store.LatestServerJob(r.Context())
+	if err != nil {
+		phase.Phase = "restarting"
+		return phase
+	}
+	if job != nil && job.Status == "failed" {
+		// The issuance gave up (permanent, or the retry window ran
+		// out): a terminal failure, not an ongoing one.
+		phase.Phase = "failed"
+		phase.Attempts = job.Attempts
+		phase.LastError = job.LastError
+		return phase
+	}
+	phase.Pending, _, phase.Failed, _, _ = s.store.JobStatusCounts(r.Context())
+	if job != nil && job.Status == "pending" {
+		phase.Attempts = job.Attempts
+		phase.LastError = job.LastError
+		phase.NextRetryAt = job.RunAtMS
 	}
 	return phase
 }
@@ -69,10 +108,9 @@ func (s *Server) handleSetupStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	phase := s.setupPhase(r)
 	if !found || marker != setupMarkerValue {
-		// The wizard run is over: once the API-domain certificate is
-		// ready the completion page stays up (the apply page's poller
-		// reads the JSON endpoint's 404 as completion, and a manual
-		// reload lands here instead of a bare 404). Without a ready
+		// The wizard run is over (the operator signed in): once the
+		// API-domain certificate is ready the completion page stays up
+		// so a manual reload lands somewhere useful. Without a ready
 		// certificate it is closed like the rest of /setup.
 		if phase.Phase == "ready" {
 			s.render(w, http.StatusOK, "setup_status.html", map[string]any{
@@ -86,10 +124,12 @@ func (s *Server) handleSetupStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.render(w, http.StatusOK, "setup_status.html", map[string]any{
-		"Layout":  s.base(r, s.tr(r, "setup_status_h"), "/setup/status"),
-		"Phase":   phase.Phase,
-		"Expiry":  phase.Expiry,
-		"Pending": phase.Pending,
+		"Layout":    s.base(r, s.tr(r, "setup_status_h"), "/setup/status"),
+		"Phase":     phase.Phase,
+		"Expiry":    phase.Expiry,
+		"Pending":   phase.Pending,
+		"LastError": phase.LastError,
+		"Directory": phase.Directory,
 	})
 }
 

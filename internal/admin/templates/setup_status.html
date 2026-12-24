@@ -8,8 +8,13 @@
   <p class="alert ok">{{call $.Layout.Tr "status_ready_msg"}}</p>
   <p>{{call $.Layout.Tr2 "expiry_on" .Expiry}} — {{call $.Layout.Tr "status_renew_auto"}}</p>
   <p><a class="button" href="/login">{{call $.Layout.Tr "status_sign_in"}}</a></p>
+  {{else if eq .Phase "failed"}}
+  <p class="alert error">{{call $.Layout.Tr "phase_failed"}}</p>
+  {{if .LastError}}<p><strong>{{call $.Layout.Tr "th_last_error"}}:</strong> {{.LastError}}</p>{{end}}
+  <p>{{call $.Layout.Tr "failed_restart_hint"}}</p>
   {{else}}
   <p>{{call $.Layout.Tr "status_issuing_msg"}}</p>
+  {{if .LastError}}<p><strong>{{call $.Layout.Tr "th_last_error"}}:</strong> {{.LastError}}</p>{{end}}
   {{end}}
   {{if ne .Phase "ready"}}
   <div class="setup-logbox">

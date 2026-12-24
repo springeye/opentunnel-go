@@ -283,6 +283,7 @@ var enCatalog = catalog{
 	"auto_reload":        "This page updates automatically.",
 	"setup_log_h":        "Issuance log",
 	"setup_log_follow":   "Follow",
+	"failed_restart_hint": "Issuance gave up. Restart the server container to try again; the cause is in the log below.",
 
 	// Forbidden.
 	"forbidden_h":    "403 — not allowed",
@@ -533,6 +534,7 @@ var zhCatalog = catalog{
 	"auto_reload":        "本页面自动更新。",
 	"setup_log_h":        "签发日志",
 	"setup_log_follow":   "跟随滚动",
+	"failed_restart_hint": "签发已放弃。请重启服务器容器重试，原因见下方日志。",
 
 	"forbidden_h":    "403——没有权限",
 	"forbidden_body": "当前账户角色（%s）无权执行此操作。如需更高权限请联系管理员。",
@@ -545,9 +547,10 @@ var zhCatalog = catalog{
 var jsKeys = []string{
 	"btn_working", "details", "cancel", "status_sign_in",
 	"js_copy", "js_copied", "js_confirm_delete_user", "js_saved", "js_failed",
-	"js_renew_ok", "js_renew_err", "js_reconnecting",
+	"js_renew_ok", "js_renew_err", "js_reconnecting", "js_setup_refresh",
 	"phase_saved", "phase_restarting", "phase_issuing", "phase_ready",
 	"phase_failed", "th_last_error", "expiry_on", "retry",
+	"failed_restart_hint", "next_retry_n",
 }
 
 // extraJsEn / extraJsZh are the JS-only strings (not needed
@@ -563,6 +566,8 @@ var (
 		"js_renew_ok":            "Renewal started.",
 		"js_renew_err":           "Renewal failed.",
 		"js_reconnecting":        "Connection lost — retrying…",
+		"js_setup_refresh":       "The status is no longer available — please refresh the page.",
+		"next_retry_n":           "next attempt in %s",
 		"retry":                  "Retry",
 	}
 	extraJsZh = catalog{
@@ -574,6 +579,8 @@ var (
 		"js_renew_ok":            "续期已开始。",
 		"js_renew_err":           "续期失败。",
 		"js_reconnecting":        "连接中断——正在重试…",
+		"js_setup_refresh":       "状态已不可用——请刷新页面。",
+		"next_retry_n":           "%s后重试",
 		"retry":                  "重试",
 	}
 )
