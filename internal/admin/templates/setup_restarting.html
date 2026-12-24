@@ -1,21 +1,21 @@
 {{define "setup_restarting.html"}}
 {{template "head" .}}
 <div class="login-card wide">
-  <h1>{{call $.Layout.Tr "applying_title"}}</h1>
-  <p>{{if .WillRestart}}{{call $.Layout.Tr "applying_body" .ConfigPath}}{{else}}{{call $.Layout.Tr "manual_restart"}}{{end}}</p>
+  <h1>{{call .Layout.Tr "applying_title"}}</h1>
+  <p>{{if .WillRestart}}{{call .Layout.Tr "applying_body" .ConfigPath}}{{else}}{{call .Layout.Tr "manual_restart"}}{{end}}</p>
   {{if .WillRestart}}
   <ol class="timeline" id="progress">
-    <li class="step done" data-phase="saved"><span class="dot"></span>{{call $.Layout.Tr "phase_saved"}}</li>
-    <li class="step current" data-phase="restarting"><span class="dot"></span>{{call $.Layout.Tr "phase_restarting"}}</li>
-    <li class="step" data-phase="issuing"><span class="dot"></span>{{call $.Layout.Tr "phase_issuing"}}</li>
-    <li class="step" data-phase="ready"><span class="dot"></span><span class="label">{{call $.Layout.Tr "phase_ready"}}</span></li>
+    <li class="step done" data-phase="saved"><span class="dot"></span><span>{{call .Layout.Tr "phase_saved"}}</span></li>
+    <li class="step current" data-phase="restarting"><span class="dot"></span><span>{{call .Layout.Tr "phase_restarting"}}</span></li>
+    <li class="step" data-phase="issuing"><span class="dot"></span><span>{{call .Layout.Tr "phase_issuing"}}</span></li>
+    <li class="step" data-phase="ready"><span class="dot"></span><span>{{call .Layout.Tr "phase_ready"}}</span></li>
   </ol>
   <p class="detail" id="progress-detail"></p>
-  <p class="empty">{{call $.Layout.Tr "auto_reload"}}</p>
+  <p class="empty">{{call .Layout.Tr "auto_reload"}}</p>
   <p id="progress-actions"></p>
-  <p class="empty" id="reconnect" hidden>{{call $.Layout.Tr "js_reconnecting"}}</p>
-  </div>
+  <p class="empty" id="reconnect" hidden>{{call .Layout.Tr "js_reconnecting"}}</p>
   <script>window.SETUP_PROGRESS = "/setup/status/json";</script>
   {{end}}
+</div>
 {{template "foot" .}}
 {{end}}
