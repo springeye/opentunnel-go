@@ -254,11 +254,19 @@ browser-only NAS/panel deployments, no shell needed):
 3. the ACME contact email,
 4. a confirmation summary.
 
+A four-step indicator shows where you are and what is done, submit
+buttons show a spinner while the request runs, and validation errors
+appear inline with the reason.
+
 Apply writes `data/config.json` (mode 0600) and the server
-**re-executes itself** with the new configuration; the public
-`/setup/status` page then reports the certificate state until it is
-ready (with the expiry). Choosing "Skip" keeps the insecure local
-test CA — `local` needs zero configuration and never uses the wizard.
+**re-executes itself** with the new configuration; the apply page
+then follows the progress live (configuration saved → restarting →
+issuing → issued, polling `/setup/status/json`; it keeps retrying
+through the restart's dead window and says so instead of going
+blank), and the public `/setup/status` page reports the certificate
+state until it is ready (with the expiry). Choosing "Skip" keeps the
+insecure local test CA — `local` needs zero configuration and never
+uses the wizard.
 
 Under Docker Compose, `docker-compose.yml` forwards `ADMIN_LISTEN`
 from your shell (default off; pwsh:
@@ -270,6 +278,18 @@ HttpOnly `SameSite=Lax` cookie backed by an in-memory table (24 h
 sliding expiry); every form carries a per-session CSRF token and all
 responses carry `X-Frame-Options: DENY`,
 `X-Content-Type-Options: nosniff` and `Cache-Control: no-store`.
+
+### Interface language and look (M10)
+
+The console speaks **English and Simplified Chinese**; the default is
+Chinese. Switch with the 中文 / English control in the page head
+(stored in an `admin_lang` cookie). Every page shares one design
+system (sidebar navigation, cards, semantic state badges — green
+ready/online, amber issuing/pending, red failed — and inline alerts).
+Actions the current role cannot perform are not rendered at all.
+Write operations answer with a toast (green success, red failure with
+the reason) and busy buttons show a spinner; the jobs page refreshes
+itself while issuance jobs are pending.
 
 ### Managing accounts
 
