@@ -47,12 +47,25 @@ func ParseJobKind(value string) JobKind {
 type Job struct {
 	CertificateID string
 	// TunnelID is empty for the server's own certificates.
-	TunnelID    string
-	Kind        JobKind
+	TunnelID string
+	Kind     JobKind
+	// Directory is the ACME directory URL the job was queued against
+	// (M12: the jobs page shows which CA each job used; empty for
+	// jobs queued before M12 or without ACME).
+	Directory   string
 	Identifiers []string
 	CSR         string
 	Attempts    int
 	CreatedAtMS int64
+}
+
+// migrateV6 adds the jobs table's directory column (M12): the ACME
+// directory URL the job was queued against, kept on the row so the
+// admin console can show which CA each job — past ones included —
+// went through. Existing rows read back NULL ("" in Go).
+func migrateV6(ctx context.Context, tx *sql.Tx) error {
+	_, err := tx.ExecContext(ctx, `ALTER TABLE jobs ADD COLUMN directory TEXT NULL`)
+	return err
 }
 
 // migrateV4 adds the durable jobs and server_certificates tables
@@ -100,9 +113,9 @@ func (s *Store) AddJob(ctx context.Context, job Job, runAtMS int64) (bool, error
 		return false, err
 	}
 	result, err := s.db.ExecContext(ctx, `INSERT INTO jobs
-		(certificate_id, tunnel_id, kind, identifiers, csr, status, attempts, run_at, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?)`,
-		job.CertificateID, nullable(job.TunnelID), string(job.Kind), string(identifiers), job.CSR,
+		(certificate_id, tunnel_id, kind, identifiers, csr, directory, status, attempts, run_at, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?)`,
+		job.CertificateID, nullable(job.TunnelID), string(job.Kind), string(identifiers), job.CSR, nullable(job.Directory),
 		job.Attempts, runAtMS, job.CreatedAtMS, job.CreatedAtMS)
 	if err != nil {
 		if isUniqueViolation(err) {
@@ -445,25 +458,55 @@ func (s *Store) JobStatusCounts(ctx context.Context) (pending, done, failed, aba
 }
 
 // JobRow is one jobs-table row as the admin console's jobs page shows
-// it (M7).
+// it (M7; M12 adds identifiers, the directory and updated_at).
 type JobRow struct {
 	CertificateID string
 	TunnelID      string
 	Kind          JobKind
-	Status        string
-	Attempts      int
-	RunAtMS       int64
-	LeaseOwner    string
-	LeaseUntilMS  int64
-	LastError     string
-	CreatedAtMS   int64
+	Identifiers   []string
+	// Directory is the ACME directory the job was queued against
+	// (empty for pre-M12 rows).
+	Directory    string
+	Status       string
+	Attempts     int
+	RunAtMS      int64
+	LeaseOwner   string
+	LeaseUntilMS int64
+	LastError    string
+	CreatedAtMS  int64
+	UpdatedAtMS  int64
+}
+
+// jobRowColumns is the SELECT list shared by the jobs page's readers.
+const jobRowColumns = `certificate_id, tunnel_id, kind, identifiers, directory, status, attempts,
+		run_at, lease_owner, lease_until, last_error, created_at, updated_at`
+
+// scanJobRow scans one jobRowColumns row (nullables included).
+func scanJobRow(scan func(dest ...any) error) (JobRow, error) {
+	var row JobRow
+	var tunnelID, leaseOwner, lastError, directory sql.NullString
+	var leaseUntil sql.NullInt64
+	var identifiers string
+	if err := scan(&row.CertificateID, &tunnelID, &row.Kind, &identifiers, &directory, &row.Status, &row.Attempts,
+		&row.RunAtMS, &leaseOwner, &leaseUntil, &lastError, &row.CreatedAtMS, &row.UpdatedAtMS); err != nil {
+		return JobRow{}, err
+	}
+	row.TunnelID = tunnelID.String
+	row.LeaseOwner = leaseOwner.String
+	row.LeaseUntilMS = leaseUntil.Int64
+	row.LastError = lastError.String
+	row.Directory = directory.String
+	// Older rows always carry a JSON array; a broken one degrades to
+	// no identifiers rather than failing the whole page.
+	_ = json.Unmarshal([]byte(identifiers), &row.Identifiers)
+	row.Kind = ParseJobKind(string(row.Kind))
+	return row, nil
 }
 
 // AllJobs lists the newest jobs first, up to limit (the admin
 // console's jobs page).
 func (s *Store) AllJobs(ctx context.Context, limit int) ([]JobRow, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT certificate_id, tunnel_id, kind, status, attempts,
-			run_at, lease_owner, lease_until, last_error, created_at
+	rows, err := s.db.QueryContext(ctx, `SELECT `+jobRowColumns+`
 		FROM jobs ORDER BY created_at DESC, certificate_id LIMIT ?`, limit)
 	if err != nil {
 		return nil, fmt.Errorf("list jobs: %w", err)
@@ -471,18 +514,30 @@ func (s *Store) AllJobs(ctx context.Context, limit int) ([]JobRow, error) {
 	defer rows.Close()
 	var out []JobRow
 	for rows.Next() {
-		var row JobRow
-		var tunnelID, leaseOwner, lastError sql.NullString
-		var leaseUntil sql.NullInt64
-		if err := rows.Scan(&row.CertificateID, &tunnelID, &row.Kind, &row.Status, &row.Attempts,
-			&row.RunAtMS, &leaseOwner, &leaseUntil, &lastError, &row.CreatedAtMS); err != nil {
+		row, err := scanJobRow(rows.Scan)
+		if err != nil {
 			return nil, err
 		}
-		row.TunnelID = tunnelID.String
-		row.LeaseOwner = leaseOwner.String
-		row.LeaseUntilMS = leaseUntil.Int64
-		row.LastError = lastError.String
-		row.Kind = ParseJobKind(string(row.Kind))
+		out = append(out, row)
+	}
+	return out, rows.Err()
+}
+
+// JobsForTunnel lists a tunnel's jobs, newest first, up to limit (the
+// tunnel detail page's certificate block, M12).
+func (s *Store) JobsForTunnel(ctx context.Context, tunnelID string, limit int) ([]JobRow, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+jobRowColumns+`
+		FROM jobs WHERE tunnel_id = ? ORDER BY created_at DESC, certificate_id LIMIT ?`, tunnelID, limit)
+	if err != nil {
+		return nil, fmt.Errorf("list tunnel jobs: %w", err)
+	}
+	defer rows.Close()
+	var out []JobRow
+	for rows.Next() {
+		row, err := scanJobRow(rows.Scan)
+		if err != nil {
+			return nil, err
+		}
 		out = append(out, row)
 	}
 	return out, rows.Err()
@@ -493,26 +548,16 @@ func (s *Store) AllJobs(ctx context.Context, limit int) ([]JobRow, error) {
 // status/attempts/last error/run-at tell issuing from gave-up. Nil
 // when no server job was ever queued.
 func (s *Store) LatestServerJob(ctx context.Context) (*JobRow, error) {
-	row := s.db.QueryRowContext(ctx, `SELECT certificate_id, tunnel_id, kind, status, attempts,
-			run_at, lease_owner, lease_until, last_error, created_at
+	row := s.db.QueryRowContext(ctx, `SELECT `+jobRowColumns+`
 		FROM jobs WHERE kind = 'server'
 		ORDER BY created_at DESC, certificate_id LIMIT 1`)
-	var j JobRow
-	var tunnelID, leaseOwner, lastError sql.NullString
-	var leaseUntil sql.NullInt64
-	err := row.Scan(&j.CertificateID, &tunnelID, &j.Kind, &j.Status, &j.Attempts,
-		&j.RunAtMS, &leaseOwner, &leaseUntil, &lastError, &j.CreatedAtMS)
+	j, err := scanJobRow(row.Scan)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("latest server job: %w", err)
 	}
-	j.TunnelID = tunnelID.String
-	j.LeaseOwner = leaseOwner.String
-	j.LeaseUntilMS = leaseUntil.Int64
-	j.LastError = lastError.String
-	j.Kind = ParseJobKind(string(j.Kind))
 	return &j, nil
 }
 

@@ -184,6 +184,28 @@ func (s *Store) LiveTunnelIDs(ctx context.Context) ([]string, error) {
 	return ids, rows.Err()
 }
 
+// TunnelCertificateExpiries maps every live tunnel's ready
+// certificate ID to its expiry timestamp (the jobs page's expiry
+// badge, M12: a done job shows when the certificate it issued
+// expires, as long as that certificate is still the tunnel's current
+// one). Renewed-over certificates simply have no entry.
+func (s *Store) TunnelCertificateExpiries(ctx context.Context) (map[string]string, error) {
+	records, err := s.LiveTunnelRecords(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]string)
+	for _, rec := range records {
+		if rec.Certificate == nil || rec.Certificate.State.Type != tunnel.CertStateReady {
+			continue
+		}
+		if id, expiry := rec.Certificate.ID, rec.Certificate.State.Expiry; id != "" && expiry != "" {
+			out[id] = expiry
+		}
+	}
+	return out, nil
+}
+
 // EachRecord streams every stored record's JSON text (live and
 // deleted alike) to fn, in id order — the admin console's export,
 // byte-identical to what was stored (upstream admin export).

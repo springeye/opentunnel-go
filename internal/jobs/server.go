@@ -31,6 +31,9 @@ type ServerCertificates struct {
 	store    *store.Store
 	name     string
 	resolver *cert.ServerCertificate
+	// directory is the ACME directory URL server jobs are queued
+	// against (M12: recorded on the job row).
+	directory string
 
 	mu sync.Mutex
 	// requested guards Ensure's one-shot start before the loop runs.
@@ -52,6 +55,14 @@ func (s *ServerCertificates) setRunnerHooks(nudge func(), isRunning func(string)
 // NewServerCertificates wires the flow for name.
 func NewServerCertificates(st *store.Store, name string, resolver *cert.ServerCertificate) *ServerCertificates {
 	return &ServerCertificates{store: st, name: strings.ToLower(name), resolver: resolver}
+}
+
+// SetDirectory records the ACME directory URL server certificate jobs
+// are queued against (main.go; M12).
+func (s *ServerCertificates) SetDirectory(directory string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.directory = directory
 }
 
 // Load serves the stored certificate, if any (upstream load).
@@ -120,9 +131,13 @@ func (s *ServerCertificates) Ensure() error {
 	} else if !ok {
 		return nil // another process requested it meanwhile
 	}
+	s.mu.Lock()
+	directory := s.directory
+	s.mu.Unlock()
 	_, err = s.store.AddJob(ctx, store.Job{
 		CertificateID: id,
 		Kind:          store.JobServer,
+		Directory:     directory,
 		Identifiers:   []string{s.name},
 		CSR:           stored.CSR,
 		CreatedAtMS:   now,

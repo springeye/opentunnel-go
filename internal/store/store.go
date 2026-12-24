@@ -20,6 +20,13 @@ type Store struct {
 // migrations. The connection is configured with WAL journaling and a
 // busy timeout so concurrent readers/writers do not fail immediately.
 func Open(path string) (*Store, error) {
+	return openMigrated(path, len(migrations))
+}
+
+// openMigrated connects like Open but applies migrations only up to
+// target (inclusive). Tests use it to build legacy databases and then
+// upgrade them through Open.
+func openMigrated(path string, target int) (*Store, error) {
 	dsn := fmt.Sprintf("file:%s?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)", path)
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
@@ -28,7 +35,7 @@ func Open(path string) (*Store, error) {
 	// SQLite is a single-writer database; serialize access.
 	db.SetMaxOpenConns(1)
 	s := &Store{db: db}
-	if err := s.migrate(context.Background()); err != nil {
+	if err := s.migrate(context.Background(), target); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -53,6 +60,7 @@ var migrations = []migration{
 	{version: 3, up: migrateV3},
 	{version: 4, up: migrateV4},
 	{version: 5, up: migrateV5},
+	{version: 6, up: migrateV6},
 }
 
 type migration struct {
@@ -60,7 +68,10 @@ type migration struct {
 	up      func(ctx context.Context, tx *sql.Tx) error
 }
 
-func (s *Store) migrate(ctx context.Context) error {
+// migrate applies pending migrations up to target (inclusive). Open
+// passes len(migrations); tests pass a lower target to build legacy
+// databases and then upgrade them through Open.
+func (s *Store) migrate(ctx context.Context, target int) error {
 	if err := s.ensureMigrationsTable(ctx); err != nil {
 		return err
 	}
@@ -69,7 +80,7 @@ func (s *Store) migrate(ctx context.Context) error {
 		return err
 	}
 	for _, m := range migrations {
-		if m.version <= current {
+		if m.version <= current || m.version > target {
 			continue
 		}
 		if err := s.apply(ctx, m); err != nil {

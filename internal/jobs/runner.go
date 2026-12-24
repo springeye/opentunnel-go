@@ -49,6 +49,9 @@ type Runner struct {
 	mu      sync.Mutex
 	running map[string]store.JobKind
 	stopped bool
+	// directory is the ACME directory URL jobs are queued against
+	// (recorded on each row so the console can show the CA used).
+	directory string
 	// requeued: the startup-only requeue of failed jobs ran once.
 	requeued bool
 	// wake nudges the loop: a job was queued or finished.
@@ -103,6 +106,15 @@ func (r *Runner) SetServerCertificates(s *ServerCertificates) {
 	s.setRunnerHooks(r.Nudge, r.isRunning)
 }
 
+// SetDirectory records the ACME directory URL every job queued from
+// now on is ordered against (main.go, after building the ACME
+// client). Existing rows keep their own directory.
+func (r *Runner) SetDirectory(directory string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.directory = directory
+}
+
 // isRunning reports whether an attempt of the certificate's job is
 // executing in this process right now.
 func (r *Runner) isRunning(certificateID string) bool {
@@ -115,10 +127,14 @@ func (r *Runner) isRunning(certificateID string) bool {
 // queue is the service's QueueFunc: it persists the job and wakes the
 // runner (upstream add_job + notify_one).
 func (r *Runner) queue(ctx context.Context, tunnelID, certificateID, kind string, identifiers []string, csr string) error {
+	r.mu.Lock()
+	directory := r.directory
+	r.mu.Unlock()
 	added, err := r.store.AddJob(ctx, store.Job{
 		CertificateID: certificateID,
 		TunnelID:      tunnelID,
 		Kind:          store.ParseJobKind(kind),
+		Directory:     directory,
 		Identifiers:   identifiers,
 		CSR:           csr,
 		CreatedAtMS:   nowMS(),

@@ -146,6 +146,7 @@ func run() error {
 		}
 		logger.Info("standard ACME issuance enabled", "directory", cfg.ACMEURL, "dns", cfg.DNSProvider)
 		runner = jobs.NewRunner(st, tunnels, client, cfg.IssuanceConcurrency, int64(cfg.IssuanceRetryDelayMS), cfg.Domain)
+		runner.SetDirectory(cfg.ACMEURL)
 		go runner.Run(ctx)
 	default:
 		return fmt.Errorf("unsupported ISSUER %q", cfg.Issuer)
@@ -201,6 +202,7 @@ func run() error {
 		// The API domain's certificate goes through the same jobs,
 		// renewed 30 days before expiry (upstream ServerCertificates).
 		serverCerts = jobs.NewServerCertificates(st, cfg.Domain, serverCert)
+		serverCerts.SetDirectory(cfg.ACMEURL)
 		runner.SetServerCertificates(serverCerts)
 		go serverCerts.Run(ctx)
 	default:

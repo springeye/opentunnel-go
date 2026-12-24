@@ -24,8 +24,8 @@ func TestMigrateCreatesLatest(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Version: %v", err)
 	}
-	if v != 5 {
-		t.Fatalf("version = %d, want 5", v)
+	if v != 6 {
+		t.Fatalf("version = %d, want 6", v)
 	}
 	for _, table := range []string{"schema_migrations", "meta", "tunnels", "rate_limits"} {
 		var name string
@@ -49,8 +49,8 @@ func TestReopenIdempotent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Version after reopen: %v", err)
 	}
-	if v != 5 {
-		t.Fatalf("version after reopen = %d, want 5", v)
+	if v != 6 {
+		t.Fatalf("version after reopen = %d, want 6", v)
 	}
 }
 
