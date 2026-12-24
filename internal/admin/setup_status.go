@@ -67,9 +67,9 @@ func (s *Server) handleSetupStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	phase := s.setupPhase(r)
 	s.render(w, http.StatusOK, "setup_status.html", map[string]any{
-		"Layout": s.base(r, s.tr(r, "setup_status_h"), "/setup/status"),
-		"Phase":  phase.Phase,
-		"Expiry": phase.Expiry,
+		"Layout":  s.base(r, s.tr(r, "setup_status_h"), "/setup/status"),
+		"Phase":   phase.Phase,
+		"Expiry":  phase.Expiry,
 		"Pending": phase.Pending,
 	})
 }

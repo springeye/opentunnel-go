@@ -2,7 +2,7 @@
 {{template "head" .}}
 <div class="login-card wide">
   <h1>{{call .Layout.Tr "applying_title"}}</h1>
-  <p>{{if .WillRestart}}{{call .Layout.Tr "applying_body" .ConfigPath}}{{else}}{{call .Layout.Tr "manual_restart"}}{{end}}</p>
+  <p>{{if .WillRestart}}{{call .Layout.Tr2 "applying_body" .ConfigPath}}{{else}}{{call .Layout.Tr "manual_restart"}}{{end}}</p>
   {{if .WillRestart}}
   <ol class="timeline" id="progress">
     <li class="step done" data-phase="saved"><span class="dot"></span><span>{{call .Layout.Tr "phase_saved"}}</span></li>
