@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/springeye/opentunnel-go/internal/config"
+	"github.com/springeye/opentunnel-go/internal/jobs"
 )
 
 // The wizard's two modes.
@@ -611,7 +612,15 @@ func (s *Server) handleSetupApply(w http.ResponseWriter, r *http.Request) {
 	if wiz.Mode == modeReconfigure {
 		action = "reconfigure apply"
 	}
-	s.audit(r.Context(), slog.LevelInfo, action, s.actorName(r), wiz.Domain, "ok", "provider", wiz.Provider)
+	attrs := []any{"provider", wiz.Provider}
+	// A reconfiguration (a CA, credential or domain switch) must not
+	// be blocked by the old server job's retry backoff: reset it to
+	// run now; the restarted runner picks it up at once and builds
+	// its order against the new configuration.
+	if wiz.Mode == modeReconfigure && jobs.ForcePendingServerJob(s.store, s.domain, time.Now().UnixMilli()) {
+		attrs = append(attrs, "server_job", "rescheduled")
+	}
+	s.audit(r.Context(), slog.LevelInfo, action, s.actorName(r), wiz.Domain, "ok", attrs...)
 	// The status page (gated by its marker) survives the restart:
 	// sessions are in-memory and the new process will ask for a fresh
 	// sign-in (the reconfigure status page then wants one).

@@ -24,7 +24,7 @@
     <tr>
       <td><code>{{.CertificateID}}</code></td>
       <td>{{if .TunnelID}}<a href="/tunnel/{{.TunnelID}}">{{.TunnelID}}</a>{{else}}<em>{{call $.Layout.Tr "em_server"}}</em>{{end}}</td>
-      <td>{{.Kind}}</td>
+      <td>{{if eq .Kind "server"}}<span class="badge">{{call $.Layout.Tr "em_server"}}</span>{{else}}{{.Kind}}{{end}}</td>
       <td><span class="badge state-{{.Status}}">{{call $.Layout.Tr (print "job_status_" .Status)}}</span></td>
       <td>{{.Attempts}}</td>
       <td>{{.RunAt}}</td>
