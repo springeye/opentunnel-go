@@ -1,0 +1,72 @@
+name: Bug report
+description: Report a problem with opentunnel-go
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Binary version (`opentunnel-server -version` if available) or Docker image tag.
+      placeholder: e.g. v0.3.0 or ghcr.io/springeye/opentunnel-go:latest
+    validations:
+      required: true
+  - type: dropdown
+    id: deployment
+    attributes:
+      label: Deployment method
+      options:
+        - Docker Compose
+        - Binary
+        - Built from source
+    validations:
+      required: true
+  - type: input
+    id: client
+    attributes:
+      label: Upstream official client and version
+      description: The client you connected with, including its version.
+      placeholder: e.g. opentunnel CLI v0.7.0
+    validations:
+      required: false
+  - type: dropdown
+    id: acme-mode
+    attributes:
+      label: Certificate mode
+      options:
+        - Local CA (ISSUER=local)
+        - ACME — Let's Encrypt production
+        - ACME — Let's Encrypt staging
+        - ACME — ZeroSSL (EAB)
+        - ACME — other / custom directory
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Minimal, reproducible steps. Replace any real domain / IP / account with a placeholder.
+      placeholder: |
+        1. ...
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant log output
+      description: Server logs (and client logs if relevant). Redact domains, IPs, account IDs and keys.
+      render: shell
+    validations:
+      required: false
