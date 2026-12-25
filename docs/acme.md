@@ -1,71 +1,96 @@
 English | [简体中文](acme.zh-CN.md)
 
-# Standard ACME issuance (ISSUER=acme)
+# Standard ACME issuance
 
-With `ISSUER=acme` the server issues certificates through standard
-RFC 8555 ACME with DNS-01 challenges — tested end-to-end against
+The server issues certificates through standard RFC 8555 ACME with
+DNS-01 challenges — tested end-to-end against
 [Pebble](https://github.com/letsencrypt/pebble) with external account
 binding, and written against the upstream Rust server's client, so it
 works with Let's Encrypt, ZeroSSL, Google Trust Services, SSL.com and
-other conformant CAs:
+other conformant CAs.
 
-**The browser path comes first:** the setup wizard — and afterwards
-Settings → Reconfigure — configures all of this in the web console:
-the CA preset, its EAB credentials (where required), the DNS provider
-and its credential fields, and the ACME contact email, writing
-`data/config.json`. The environment variables shown below are the
-override path (an explicitly set one wins over the config file). The
-CA preset dropdown covers Let's Encrypt production and staging,
-Google Trust Services (production and test), ZeroSSL and SSL.com,
-each with its directory URL set automatically — see
-[admin-console.md](admin-console.md) and
-[configuration.md](configuration.md) ("How configuration works").
+## Configure it in the web console
 
-Override-path example (env):
+Everything below is configured in the web console — no shell needed.
+The setup wizard collects it on first run, and **Settings →
+Reconfigure the server** changes it afterwards; both write
+`data/config.json` (see [admin-console.md](admin-console.md) and
+[configuration.md](configuration.md), "How configuration works").
 
-```sh
-# Let's Encrypt (production directory is the default ACME_URL)
-ISSUER=acme \
-ACME_EMAIL=you@example.com \
-DNS_PROVIDER=cloudflare \
-CLOUDFLARE_ZONE_ID=your-zone-id \
-CLOUDFLARE_API_TOKEN=your-token \
-./opentunnel-server
-```
+The wizard's **email & certificate authority** step has:
 
-Override-path example (env):
+- The **ACME contact email** — certificate expiry notices are sent
+  there.
+- A **CA preset dropdown** with seven entries: Let's Encrypt
+  (production), Let's Encrypt (staging — test, untrusted
+  certificates), Google Trust Services (production), Google Trust
+  Services (test — untrusted certificates), ZeroSSL, SSL.com and
+  Custom ACME directory. Each preset sets the ACME directory URL
+  automatically.
+- Presets whose ACME accounts require external account binding —
+  ZeroSSL, both Google Trust Services entries and SSL.com — show two
+  extra fields in the same form: **EAB Key ID** and **EAB HMAC key**
+  (each preset's hint explains where to generate them, e.g. the
+  ZeroSSL console's Dashboard → Developers → ACME). The custom
+  preset asks for the directory URL instead.
 
-```sh
-# ZeroSSL (external account binding required)
-ISSUER=acme \
-ACME_URL=https://acme.zerossl.com/v2/DigitalCertificateServer \
-ACME_EMAIL=you@example.com \
-ACME_EAB_KID=your-key-id \
-ACME_EAB_HMAC_KEY=your-hmac-key \
-DNS_PROVIDER=exec \
-DNS_HOOK=/usr/local/bin/dns-hook \
-./opentunnel-server
-```
+The same wizard's **certificate issuance** step picks the **DNS
+provider** from a dropdown and shows the credential fields that
+provider needs — see [DNS providers](#dns-providers) below for the
+exact field names.
 
-- The ACME account key is a P-256 private JWK: preset
-  `ACME_ACCOUNT_KEY_JWK` to keep the same CA account across
-  deployments, or leave it unset and one is generated and stored in
-  the database on first use.
-- DNS providers (`DNS_PROVIDER`): `cloudflare` (the zone's REST API —
-  **LIVE-UNTESTED**: written against the upstream provider line by
-  line, but no real credentials were available to exercise it),
-  `dnspod` (DNSPod's traditional API, token ID + key — **verified
-  with real credentials**, Let's Encrypt production, 2026-12),
-  `aliyun` (Aliyun DNS, an AccessKey pair — **LIVE-UNTESTED**),
-  `route53` (AWS Route 53, an AccessKey pair + hosted zone ID —
-  **LIVE-UNTESTED**),
-  `huawei` (Huawei Cloud DNS, an AK/SK pair + zone ID —
-  **LIVE-UNTESTED**),
-  `exec` (`DNS_HOOK` is run as `<hook> create|delete <name> <value>`;
-  both operations must be idempotent), or `challtestsrv`
-  (`CHALLTESTSRV_URL`, Pebble's test DNS). The server waits up to
-  `ACME_DNS_PROPAGATION_TIMEOUT_MS` (10 s, `0` skips) for public
-  resolvers to see each challenge record.
+After **Apply and restart**, the `/setup/status` page shows the
+issuance progress until the first certificate is ready.
+
+To change CA, DNS provider or domain later, use **Settings →
+Reconfigure the server**: it is the same wizard, prefilled, keeping
+any credential field you leave empty. Switching CA (or between
+staging and production) means re-issuing: an account and certificates
+from one directory are not valid in another.
+
+For debugging, start against **"Let's Encrypt (staging — test,
+untrusted certificates)"** in the CA dropdown: staging's rate limits
+are generous and nothing real is at stake, but the certificates are
+**not trusted by browsers**. While it applies, the setup status page
+and the console badge the state as staging. Switch to the production
+preset when done.
+
+## DNS providers
+
+The DNS-01 challenge needs temporary TXT records in your domain's
+zone, so the server needs an API credential for your DNS provider.
+Pick the provider in the wizard's certificate issuance step and fill
+its credential fields (the field names below are the form's labels;
+each maps to an environment variable of the same meaning — see
+[configuration.md](configuration.md)):
+
+- **Cloudflare** — the zone's REST API. Fields: **Zone ID** and
+  **API token (Zone:DNS:Edit)**. **LIVE-UNTESTED**: written against
+  the upstream provider line by line, but no real credentials were
+  available to exercise it.
+- **DNSPod** — DNSPod's traditional API. Fields: **Token ID** and
+  **Token key**. **Verified with real credentials**, Let's Encrypt
+  production, 2026-12.
+- **Aliyun** — Aliyun DNS. Fields: **AccessKey ID** and
+  **AccessKey secret**. **LIVE-UNTESTED**.
+- **Route 53** — AWS Route 53. Fields: **AccessKey ID**,
+  **Secret access key**, **Session token** (optional) and
+  **Hosted zone ID**. **LIVE-UNTESTED**.
+- **Huawei Cloud** — Huawei Cloud DNS. Fields: **Access key (AK)**,
+  **Secret key (SK)** and **Zone ID**. **LIVE-UNTESTED**.
+- **Exec** — your own script. Field: **Hook executable**, a script
+  the server runs as `<hook> create|delete <name> <value>`; both
+  operations must be idempotent.
+
+One more provider, `challtestsrv` (Pebble's test DNS), exists for
+testing but is not offered in the wizard dropdown — it is configured
+through its environment variable (see
+[configuration.md](configuration.md)). With any provider the server
+waits up to ten seconds for public resolvers to see each challenge
+record (configurable; `0` skips the wait).
+
+## Issuance behavior
+
 - Issuance runs in durable jobs (a two-minute lease per job, the
   runner extending it while the order runs), so a restart resumes
   where it stopped. Transient failures (timeouts, 5xx, 429 with
@@ -80,34 +105,8 @@ DNS_HOOK=/usr/local/bin/dns-hook \
   renew together.
 - The API domain's own certificate goes through the same jobs and is
   renewed like a tunnel's; `TLS_CERT_FILE`/`TLS_KEY_FILE` still win.
-- `ISSUER=local` keeps signing everything with the insecure local
-  test CA — for development and the end-to-end smoke test only.
-
-## Let's Encrypt staging
-
-For debugging, start against Let's Encrypt's staging directory — its
-rate limits are generous and nothing real is at stake, but the
-certificates are **not trusted by browsers**. In the wizard, pick
-"Let's Encrypt (staging — test)" on the email & CA step: it writes
-`acme_url` into `data/config.json`, and the setup status page and
-the console badge the state as staging while it applies. The
-environment-variable equivalent:
-
-```sh
-ISSUER=acme \
-ACME_URL=https://acme-staging-v02.api.letsencrypt.org/directory \
-ACME_EMAIL=you@example.com \
-DNS_PROVIDER=cloudflare \
-CLOUDFLARE_ZONE_ID=your-zone-id \
-CLOUDFLARE_API_TOKEN=your-token \
-./opentunnel-server
-```
-
-Switching between staging and production — or to another CA entirely
-(ZeroSSL, Google Trust Services, SSL.com, custom) via the same
-dropdown or the reconfiguration wizard — means rewriting the
-configuration and re-issuing: an account and certificates from one
-directory are not valid in the other.
+- The insecure local test CA (development and the end-to-end smoke
+  test only) bypasses ACME entirely.
 
 ## CSR requirements
 
@@ -144,11 +143,24 @@ the directory URL is set automatically.
 
 | CA | EAB | Max validity | Notes |
 | --- | --- | --- | --- |
-| Let's Encrypt | not required | 90 d | Default `ACME_URL` (`https://acme-v02.api.letsencrypt.org/directory`) |
-| ZeroSSL | required | 90 d | `ACME_URL=https://acme.zerossl.com/v2/DigitalCertificateServer` |
+| Let's Encrypt | not required | 90 d | Default directory (`https://acme-v02.api.letsencrypt.org/directory`) |
+| ZeroSSL | required | 90 d | `https://acme.zerossl.com/v2/DigitalCertificateServer` |
 | Google Trust Services | required | 90 d | `https://dv.acme-v02.api.pki.goog/directory` |
 | Buypass Go SSL | required | 180 d | `https://api.buypass.com/acme/directory` |
 | SSL.com | required | 90 d | |
 | Actalis | not required | 90 d | Free tier aimed at Italian customers |
 | Sectigo / DigiCert / GlobalSign / Entrust | varies | varies | Commercial ACME on paid SKUs |
-| step-ca / HashiCorp Vault PKI / EJBCA | n/a | your policy | Self-hosted standard ACME: point `ACME_URL` at it; give the server its root with `ACME_CA_BUNDLE` (a PEM file) so the ACME directory connection is trusted, and give clients the same root — the official CLI via `--ca-cert` / `OPENTUNNEL_CA_CERT`, visitors via their OS trust store |
+| step-ca / HashiCorp Vault PKI / EJBCA | n/a | your policy | Self-hosted standard ACME: point the custom directory preset at it; give the server its root with `ACME_CA_BUNDLE` (a PEM file) so the ACME directory connection is trusted, and give clients the same root — the official CLI via `--ca-cert` / `OPENTUNNEL_CA_CERT` (a CLI variable), visitors via their OS trust store |
+
+## Environment variable overrides
+
+Every field the wizard collects has an environment variable of the
+same meaning — the issuer (`ISSUER`), the directory URL (`ACME_URL`),
+the contact email (`ACME_EMAIL`), the EAB credentials
+(`ACME_EAB_KID`/`ACME_EAB_HMAC_KEY`), the DNS provider
+(`DNS_PROVIDER`) and each provider's credentials, and the DNS
+propagation wait (`ACME_DNS_PROPAGATION_TIMEOUT_MS`). An explicitly
+set variable **wins over** `data/config.json`, which makes them the
+override path for automation and unattended installs. The complete
+list with defaults lives in
+[configuration.md](configuration.md).
