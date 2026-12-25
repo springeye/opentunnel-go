@@ -1,5 +1,6 @@
 # Runtime data
 data/
+.screenshot-data/
 *.db
 *.db-wal
 *.db-shm
@@ -36,3 +37,6 @@ node_modules/
 .admin-token.txt
 debug.log
 docker-compose.override.yml
+
+# Screenshot run logs
+.screenshot-run*.log
