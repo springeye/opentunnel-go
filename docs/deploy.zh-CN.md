@@ -35,7 +35,11 @@
 ## 三步部署
 
 不需要 clone：compose 文件直接引用每次 release 都会发布的现成镜像
-`ghcr.io/springeye/opentunnel-go`。
+——主仓库为 `ghcr.io/springeye/opentunnel-go`，镜像仓库
+Docker Hub 为 `docker.io/<你的DockerHub用户名>/opentunnel-go`（是否发布
+取决于维护者是否配置了 Docker Hub namespace）。ghcr 为主发布源；
+在国内网络环境下 Docker Hub 通常走镜像加速更方便，而 ghcr 在部分
+网络不可达。
 
 ```sh
 # 1. 把 compose 文件下载到一个空目录
@@ -52,7 +56,13 @@ docker compose -f docker-compose.prod.yml up -d
 **版本固定**：compose 文件默认指向 `:latest`——试跑没问题。生产
 建议把 `image:` 行（或 override 文件）固定到 release tag，如
 `ghcr.io/springeye/opentunnel-go:<tag>`（从 `:1.0.0` 起），
-升级时显式拉取对应 tag——见[升级与回滚](#升级与回滚)。
+升级时显式拉取对应 tag——见[升级与回滚](#升级与回滚)。若使用
+Docker Hub 镜像仓库，同样的 tag 固定策略照用。
+
+**切换到 Docker Hub**：想从 Docker Hub 拉取时，把 `image:` 行的
+`ghcr.io/springeye/` 前缀换成 `docker.io/<你的DockerHub用户名>/` 即可，
+例如 `docker pull <你的DockerHub用户名>/opentunnel-go:latest`。
+两个仓库的 tag 完全一致。
 
 Apply 写入 `data/config.json`（权限 0600）后服务端自行重启；
 `/setup/status` 页面显示证书签发进度，就绪后显示有效期。之后用
@@ -532,7 +542,9 @@ GitHub releases API）；升级动作本身仍在服务器上按下面的步骤
 
 版本化：每个 release tag 都会发布镜像
 `ghcr.io/springeye/opentunnel-go:<tag>`（外加移动的
-`:latest`）。`docker-compose.prod.yml` 默认引用 `:latest`；生产请
+`:latest`）；维护者配置了 Docker Hub namespace 后，同样的 tag 也会
+发布到 Docker Hub：`docker.io/<你的DockerHub用户名>/opentunnel-go:<tag>`。
+`docker-compose.prod.yml` 默认引用 `:latest`；生产请
 固定要运行的 tag——把 `image:` 行（或 override 文件）指向
 `ghcr.io/springeye/opentunnel-go:<tag>`。源码构建时用同名
 标签：`docker build -t

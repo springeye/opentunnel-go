@@ -36,7 +36,13 @@ So the whole public surface is two ports: the visitor/client port
 ## Three-step deployment
 
 No git clone needed: the compose file references the prebuilt image
-published by every release at `ghcr.io/springeye/opentunnel-go`.
+published by every release — primarily at
+`ghcr.io/springeye/opentunnel-go`, with a mirror copy on
+Docker Hub at `docker.io/<your-dockerhub-username>/opentunnel-go`
+(published only if the maintainers set up the Docker Hub
+namespace; ghcr is the primary source, while Docker Hub is often
+easier to reach through registry mirrors in mainland-China network
+environments, where ghcr may be unreachable).
 
 ```sh
 # 1. Download the compose file into an empty directory
@@ -56,7 +62,14 @@ fine for trying it out. For production, pin a release tag by editing
 the `image:` line (or an override file) to
 `ghcr.io/springeye/opentunnel-go:<tag>` (e.g. `:1.0.0` and up),
 and pull that tag explicitly on upgrades — see
-[Upgrading and rolling back](#upgrading-and-rolling-back).
+[Upgrading and rolling back](#upgrading-and-rolling-back). The same
+tag-for-tag pinning applies if you use the Docker Hub mirror.
+
+**Switching to Docker Hub**: to pull from Docker Hub instead of
+ghcr, replace the `ghcr.io/springeye/` prefix of the `image:` line
+with `docker.io/<your-dockerhub-username>/` — for example
+`docker pull <your-dockerhub-username>/opentunnel-go:latest`.
+The tags are identical on both registries.
 
 Apply writes `data/config.json` (mode 0600) and the server restarts
 itself; the `/setup/status` page shows the certificate being issued
@@ -606,7 +619,10 @@ below.
 
 Versioning: every release tag publishes an image at
 `ghcr.io/springeye/opentunnel-go:<tag>` (plus a moving
-`:latest`). `docker-compose.prod.yml` references `:latest` by default;
+`:latest`) and, when the maintainers have configured the Docker Hub
+namespace, the same tags on Docker Hub at
+`docker.io/<your-dockerhub-username>/opentunnel-go:<tag>`.
+`docker-compose.prod.yml` references `:latest` by default;
 for production, pin the tag you intend to run — edit the `image:` line
 (or point an override file) at
 `ghcr.io/springeye/opentunnel-go:<tag>`. When building from

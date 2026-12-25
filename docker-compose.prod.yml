@@ -6,6 +6,11 @@
 #        curl -O https://raw.githubusercontent.com/springeye/opentunnel-go/main/docker-compose.prod.yml
 #        docker compose -f docker-compose.prod.yml pull && docker compose -f docker-compose.prod.yml up -d
 #
+#   Docker Hub alternative: change the `image:` prefix
+#   ghcr.io/springeye/ to docker.io/<your-dockerhub-username>/ to pull
+#   the same tags from Docker Hub instead (handy with registry
+#   mirrors where ghcr is unreachable).
+#
 #   2. From source (builds the image locally, needs the cloned repo):
 #        docker compose -f docker-compose.prod.yml up -d --build
 #
@@ -32,6 +37,8 @@
 services:
   server:
     build: .
+    # Docker Hub alternative: replace ghcr.io/springeye/ with
+    # docker.io/<your-dockerhub-username>/ (same tags, see docs/deploy.md).
     image: ghcr.io/springeye/opentunnel-go:latest
     restart: unless-stopped
     environment:
