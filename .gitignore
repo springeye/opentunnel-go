@@ -26,8 +26,11 @@ e2e/opentunnel-*
 # Private local instructions (not committed)
 AGENTS.local.md
 
-# MkDocs build output
-site/
+# Docs site build artifacts
+website/src/
+website/node_modules/
+website/.vitepress/dist/
+node_modules/
 
 # Local debug artifacts
 .admin-token.txt

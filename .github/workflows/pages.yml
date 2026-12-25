@@ -18,19 +18,22 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-node@v4
         with:
-          python-version: "3.13"
-      - run: pip install mkdocs-material
-      - run: |
-          mkdocs build -f .github/mkdocs.yml --clean
-          # The site is built to a sibling of the checkout (mkdocs
-          # forbids site_dir inside docs_dir); move it into the
-          # workspace for the upload step.
-          mv ../site-build site
+          node-version: "22"
+      - name: Assemble content trees
+        run: bash assemble.sh
+        working-directory: website
+      - name: Install dependencies
+        run: npm install
+        working-directory: website
+      - name: Build site
+        run: npm run build
+        working-directory: website
+      - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: site
+          path: website/.vitepress/dist
 
   deploy:
     needs: build

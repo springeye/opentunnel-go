@@ -102,7 +102,7 @@ is the env-var override reference.
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `DNS_PROVIDER` | `cloudflare` | `cloudflare`, `dnspod`, `aliyun`, `route53`, `huawei` — Cloudflare, Aliyun, Route 53 and Huawei are LIVE-UNTESTED; DNSPod was verified with real credentials (Let's Encrypt production) — `exec` (a hook executable), or `challtestsrv` (Pebble's test DNS) |
-| `DNS_HOOK` | unset | With `exec`: executable run as `<hook> create|delete <name> <value>` |
+| `DNS_HOOK` | unset | With `exec`: executable run as `<hook> create\|delete <name> <value>` |
 | `CHALLTESTSRV_URL` | unset | With `challtestsrv`: pebble-challtestsrv management URL |
 | `CLOUDFLARE_ZONE_ID` / `CLOUDFLARE_API_TOKEN` | unset | Required with the Cloudflare provider |
 | `DNSPOD_ID` / `DNSPOD_KEY` | unset | Required with the DNSPod provider (a DNSPod token's ID and key) |

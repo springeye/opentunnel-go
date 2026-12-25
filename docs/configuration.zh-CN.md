@@ -97,7 +97,7 @@ provider）会标注 Web 控制台在何处配置同一批字段。
 | 变量 | 默认值 | 含义 |
 | --- | --- | --- |
 | `DNS_PROVIDER` | `cloudflare` | `cloudflare`、`dnspod`、`aliyun`、`route53`、`huawei`——其中 Cloudflare、Aliyun、Route 53 与 Huawei 尚未实测，DNSPod 已用真实凭证验证（Let's Encrypt 生产环境）——`exec`（钩子可执行文件）或 `challtestsrv`（Pebble 测试 DNS） |
-| `DNS_HOOK` | 未设置 | `exec` 模式：以 `<hook> create|delete <name> <value>` 方式运行的可执行文件 |
+| `DNS_HOOK` | 未设置 | `exec` 模式：以 `<hook> create\|delete <name> <value>` 方式运行的可执行文件 |
 | `CHALLTESTSRV_URL` | 未设置 | `challtestsrv` 模式：pebble-challtestsrv 管理 URL |
 | `CLOUDFLARE_ZONE_ID` / `CLOUDFLARE_API_TOKEN` | 未设置 | Cloudflare provider 必填 |
 | `DNSPOD_ID` / `DNSPOD_KEY` | 未设置 | DNSPod provider 必填（DNSPod token 的 ID 与 key） |

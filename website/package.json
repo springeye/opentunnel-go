@@ -1,0 +1,12 @@
+{
+  "name": "opentunnel-go-website",
+  "private": true,
+  "scripts": {
+    "assemble": "bash assemble.sh",
+    "build": "bash assemble.sh && vitepress build",
+    "dev": "vitepress dev"
+  },
+  "devDependencies": {
+    "vitepress": "1.6.4"
+  }
+}
