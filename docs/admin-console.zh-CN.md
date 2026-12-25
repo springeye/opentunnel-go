@@ -10,6 +10,30 @@ compose 默认开启并发布 `:9090`；开发 compose 默认关闭：
 ADMIN_LISTEN=:9090 ./opentunnel-server
 ```
 
+## 界面截图
+
+以下截图由一次性的演示环境生成，全部为合成数据
+（`tunnel.example.com`、`admin@example.com`）；可用
+`website/screenshot.sh` 重新生成。
+
+![仪表盘](/screenshots/dashboard.png)
+*仪表盘——隧道列表与流量卡片。*
+
+![新建隧道](/screenshots/tunnels.png)
+*新建隧道：服务端分配随机主机名与一次性 token。*
+
+![隧道详情](/screenshots/tunnel-detail.png)
+*隧道详情——证书状态、连接 token 与操作。*
+
+![任务](/screenshots/jobs.png)
+*证书签发与续期任务。*
+
+![设置](/screenshots/settings.png)
+*设置——服务器证书、域名与 CA 环境。*
+
+![备份](/screenshots/backups.png)
+*备份——导出与恢复服务端数据。*
+
 ## 账户与 setup 向导
 
 控制台没有共享 token，而是用**用户名 + password** 的账户登录

@@ -40,6 +40,12 @@ for f in "$repo"/*.zh-CN.md; do
 done
 cp landing/zh/index.md "$src/zh/index.md"
 
+# Static assets (screenshots) are shared by both locale trees: VitePress
+# serves the srcDir's public/ directory once at the site root, so one
+# copy covers /en and /zh alike.
+mkdir -p "$src/public"
+cp -r "$repo/website/static/." "$src/public/"
+
 # Link adaptation.
 # en docs: "switch to Chinese" links (./x.zh-CN.md) -> zh site page.
 sed -i -E 's#\]\((\./)?([A-Za-z0-9-]+)\.zh-CN\.md\)#](/zh/docs/\2.zh-CN)#g' "$src"/en/docs/*.md

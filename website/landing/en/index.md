@@ -13,6 +13,12 @@ hero:
       text: GitHub
       link: https://github.com/springeye/OpenTunnel-go
 
+  # Rendered between the hero and the feature grid by the theme's
+  # home-hero-after slot (see website/.vitepress/theme/).
+  heroImage: /screenshots/dashboard.png
+  heroImageAlt: OpenTunnel admin console dashboard
+  heroImageCaption: The admin console dashboard, running on synthetic demo data.
+
 features:
   - title: Try it on your LAN
     details: Run the server on any machine in your local network with the built-in local CA. No domain, no DNS, no certificate purchases.

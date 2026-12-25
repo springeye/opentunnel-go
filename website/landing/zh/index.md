@@ -13,6 +13,12 @@ hero:
       text: GitHub
       link: https://github.com/springeye/OpenTunnel-go
 
+  # 由主题的 home-hero-after 插槽渲染在 hero 与功能卡片之间
+  # （见 website/.vitepress/theme/）。
+  heroImage: /screenshots/dashboard.png
+  heroImageAlt: OpenTunnel 管理控制台仪表盘
+  heroImageCaption: 管理控制台仪表盘，运行于合成数据的演示环境。
+
 features:
   - title: 局域网先试跑
     details: 用内置本地 CA 在局域网任意机器上跑起来，不需要域名、DNS 和证书购买。

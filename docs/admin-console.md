@@ -11,6 +11,30 @@ exist at all — no listener, no routes. Production compose defaults to
 ADMIN_LISTEN=:9090 ./opentunnel-server
 ```
 
+## Screenshots
+
+The screenshots below are captured from a throwaway demo stack filled
+only with synthetic data (`tunnel.example.com`, `admin@example.com`);
+see `website/screenshot.sh` for how to regenerate them.
+
+![Dashboard](/screenshots/dashboard.png)
+*Dashboard — tunnel table and traffic cards.*
+
+![New tunnel](/screenshots/tunnels.png)
+*Creating a tunnel: the server hands out a random hostname and a one-time token.*
+
+![Tunnel detail](/screenshots/tunnel-detail.png)
+*Tunnel detail — certificate state, connection token and actions.*
+
+![Jobs](/screenshots/jobs.png)
+*Certificate issuance and renewal jobs.*
+
+![Settings](/screenshots/settings.png)
+*Settings — server certificate, domain and CA environment.*
+
+![Backups](/screenshots/backups.png)
+*Backups — export and restore the server's data.*
+
 ## Accounts and the setup wizard
 
 There is no shared token. The console authenticates with **username +
