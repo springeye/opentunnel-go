@@ -1,0 +1,105 @@
+[English](faq.md) | [简体中文](faq.zh-CN.md)
+
+# Deployment FAQ
+
+Ordered as: before deploying → during → day-to-day operation.
+
+## Before deploying
+
+**Do I really need a domain?**
+For real certificates via ACME, yes — the CA must reach a public
+name you control. For the LAN trial with `ISSUER=local`, no: no
+domain, no DNS, no credentials. See
+[deploy-lan.md](deploy-lan.md).
+
+**Do I need ports 80/443?**
+No. The tunnel lives on **8443** by default (`TLS_LISTEN` can be any
+free port). Visitor URLs then carry a `:8443` suffix. Port 443 only
+matters if you want the clean, suffix-free URL form — see
+[SNI passthrough](deploy-reference.md#behind-a-reverse-proxy-sni-passthrough)
+or move the relay to 443.
+
+**My home broadband has no public IPv4 — now what?**
+Router port forwarding cannot work behind carrier-grade NAT. Use IPv6
+or a tunneling service; both are outside the scope of this document
+(see the note in
+[port forwarding](deploy-reference.md#router-port-forwarding-do-you-need-it-nas)).
+
+**Can my NAS's built-in reverse proxy serve the tunnel?**
+No — it is TLS-terminating at the HTTP layer, which breaks the
+blind-TLS model. See
+[the NAS reverse proxy section](deploy-reference.md#the-nass-own-reverse-proxy-dsm--friends)
+for what it can do (HTTPS in front of the console) and the Docker
+passthrough alternative.
+
+## During deployment
+
+**The setup wizard is stuck on "issuing certificate".**
+Check, in order: the DNS provider credentials actually have DNS edit
+permission; the domain's A record points at the server; retry with
+the Let's Encrypt staging preset (generous limits); open the console
+**Jobs** page for each task's state, error text and next retry — and
+raise `ACME_DNS_PROPAGATION_TIMEOUT_MS` (e.g. `30000`) if the logs
+show the propagation timeout WARN.
+
+**The browser says the certificate is not trusted.**
+That is inherent to the `ISSUER=local` LAN trial (self-signed local
+CA). Two ways out: pass `data/local-ca.pem` to visitors
+(`--cacert`), or move to `ISSUER=acme` with a real domain — see
+[docs/acme.md](acme.md).
+
+**The CLI cannot connect to the server.**
+`OPENTUNNEL_API` must match your path: direct connection uses
+`https://tunnel.example.com:8443` (with the port), behind SNI
+passthrough it is `https://tunnel.example.com` (no port). On the
+local CA you must also trust it:
+`opentunnel --ca-cert data/local-ca.pem route add 4096`;
+under ACME no `--ca-cert` is needed.
+
+## Day-to-day operation
+
+**How do I upgrade to a new version?**
+Pull the new image (or `docker compose -f docker-compose.prod.yml up
+-d --build server` to rebuild) and recreate the container — the full
+procedure, including the mandatory pre-upgrade backup, is in
+[operations.md](operations.md#upgrading-and-rolling-back). SQLite
+schema migrations apply automatically on startup and are forward-only.
+
+**How do I back up?**
+Primary path: the admin console's **Backups** page — one click takes
+an online snapshot, downloadable through the browser (no downtime,
+the newest 5 are kept). Alternative: `scripts/backup.sh` takes a
+consistent online snapshot into
+`data-backups/` — details and restore steps in
+[operations.md](operations.md#backups-and-restore). Everything
+persistent lives in `./data/`.
+
+**I forgot the admin console password.**
+Stop the server, then:
+
+```sh
+docker compose -f docker-compose.prod.yml run --rm server \
+  opentunnel-server reset user [-all] [-yes]
+```
+
+(or `docker compose -f docker-compose.prod.yml exec server opentunnel-server reset user`
+while it runs — the reset CLI shares the SQLite store safely). With
+zero accounts the setup wizard reopens and the next registration
+becomes the admin. See
+[operations.md](operations.md#admin-console-in-production).
+
+**Can I get rid of the `:8443` in visitor URLs?**
+Yes, two ways: put the relay itself on 443 (if the port is actually
+free) or front it with an SNI-passthrough reverse proxy — both are
+[SNI passthrough](deploy-reference.md#behind-a-reverse-proxy-sni-passthrough)
+variants.
+
+**Can I put Cloudflare CDN in front?**
+Yes — see
+[Cloudflare in front](deploy-reference.md#cloudflare-in-front) for
+the proxied (mode A) and DNS-only (mode B) topologies and the
+`TRUSTED_PROXY_RANGES` setting each needs.
+
+---
+
+Back to [deploy.md](deploy.md).

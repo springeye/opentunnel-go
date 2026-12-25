@@ -360,7 +360,7 @@ var enCatalog = catalog{
 	"backups_failed":       "The backup could not be created.",
 	"backups_empty":        "No backups yet.",
 	"backups_retention":    "At most the most recent 5 backups are kept — creating a new one deletes the oldest.",
-	"backups_restore_note": "To restore, see \"Backups and restore\" in the deployment guide (docs/deploy.md).",
+	"backups_restore_note": "To restore, see \"Backups and restore\" in the operations manual (docs/operations.md).",
 	"th_backup_file":       "File",
 	"th_backup_size":       "Size",
 
@@ -692,7 +692,7 @@ var zhCatalog = catalog{
 	"backups_failed":       "备份创建失败。",
 	"backups_empty":        "暂无备份。",
 	"backups_retention":    "最多保留最近 5 份备份——创建新备份时会自动删除最旧的一份。",
-	"backups_restore_note": "恢复步骤见部署文档的「备份与恢复」（docs/deploy.md）。",
+	"backups_restore_note": "恢复步骤见运维手册的「备份与恢复」（docs/operations.md）。",
 	"th_backup_file":       "文件",
 	"th_backup_size":       "大小",
 

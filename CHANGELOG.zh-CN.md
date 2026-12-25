@@ -5,6 +5,13 @@
 格式基于 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/spec/v2.0.0.html)。
 
+## [Unreleased]
+
+### 变更
+
+- 部署指南重构为按任务划分的路径页（局域网 / VPS / NAS），并把参
+  考手册与运维手册拆分为独立文档。
+
 ## [1.0.0] - 2026-12-24
 
 首个发布版本：上游 blind-TLS 隧道服务端的单二进制 Go 重实现，与官方客户端完全互操作。

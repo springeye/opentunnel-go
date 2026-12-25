@@ -58,7 +58,7 @@ still awaits verification with real credentials.
 
 ## Quick start
 
-**TL;DR: three commands and a browser wizard — see the [Deployment guide](docs/deploy.md).**
+**TL;DR: three commands and a browser wizard — see [Choose your deployment path](docs/deploy.md).**
 
 ```sh
 docker compose up -d server
@@ -89,14 +89,15 @@ This documentation is also available as a website:
 <https://springeye.github.io/opentunnel-go/>
 
 For VPS/NAS production deployment, three commands and a browser
-wizard are all you need — see the [Deployment guide](docs/deploy.md).
+wizard are all you need — see [Choose your deployment
+path](docs/deploy.md).
 
 | Document | Contents |
 | --- | --- |
 | [docs/configuration.md](docs/configuration.md) | Every environment variable, default and meaning |
 | [docs/acme.md](docs/acme.md) | Standard ACME issuance, DNS providers, CSR requirements, known-compatible CAs |
 | [docs/admin-console.md](docs/admin-console.md) | Accounts, setup wizard, settings and reconfiguration, console pages |
-| [docs/deploy.md](docs/deploy.md) | Production deployment, DNS topology, backups, upgrades |
+| [docs/deploy.md](docs/deploy.md) | Choose your deployment path (LAN trial / VPS / NAS), plus a reference, operations and FAQ |
 | [CHANGELOG.md](CHANGELOG.md) | Release history |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Building, testing, contributing |
 | [SECURITY.md](SECURITY.md) | Security policy and reporting |

@@ -12,7 +12,7 @@
 #
 # Restore: stop the server, replace data/opentunnel.db (and remove
 # data/opentunnel.db-wal / -shm), start the server. See
-# docs/deploy.md ("Backups and restore") for the full procedure and
+# docs/operations.md ("Backups and restore") for the full procedure and
 # what the database contains (it holds the ACME account key).
 set -eu
 

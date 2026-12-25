@@ -90,7 +90,7 @@ or a failure text. The check is **best-effort** — it fails on offline
 or restricted networks (and cached answers are reused for an hour).
 The button only informs; upgrading is still done on the server (see
 the deployment guide's [Upgrading and rolling
-back](deploy.md#upgrading-and-rolling-back)). It offers two actions:
+back](operations.md#upgrading-and-rolling-back)). It offers two actions:
 
 - **Reissue the certificate now** — orders a fresh certificate for
   the API domain through the job queue (`POST /settings/reissue`,
@@ -150,7 +150,7 @@ most recent **5** backups are kept, and creating a new one deletes
 the oldest. The directory lives next to the database inside the
 `data/` bind mount, so snapshots persist like the rest of the data.
 To **restore**, follow "Backups and restore" in the
-[deployment guide](deploy.md#backups-and-restore) — stop the server,
+[operations manual](operations.md#backups-and-restore) — stop the server,
 replace `data/opentunnel.db` with the snapshot, remove the
 stale WAL side files and start again.
 

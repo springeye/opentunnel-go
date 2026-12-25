@@ -1,0 +1,94 @@
+[English](faq.md) | 简体中文
+
+# 部署 FAQ
+
+按"部署前 → 部署中 → 部署后运维"排序。
+
+## 部署前
+
+**一定要有域名吗？**
+走 ACME 签真实证书就必须有——CA 要能访问你控制的公网域名。用
+`ISSUER=local` 做局域网试跑则不需要：无域名、无 DNS、无凭据。见
+[deploy-lan.zh-CN.md](deploy-lan.zh-CN.md)。
+
+**一定要 80/443 端口吗？**
+不需要。隧道默认跑在 **8443**（`TLS_LISTEN` 可改为任意空闲端
+口），访客 URL 会带 `:8443` 后缀。443 只在想要无后缀的干净 URL
+时才相关——见
+[SNI 透传](deploy-reference.zh-CN.md#有反代sni-透传)，或把 relay
+挪到 443。
+
+**我家宽带没有公网 IPv4 怎么办？**
+大内网（运营商级 NAT）下端口转发无效。用 IPv6 或内网穿透；两者
+都超出本文档范围（见
+[端口转发一节的说明](deploy-reference.zh-CN.md#路由器端口转发要不要做nas)）。
+
+**NAS 自带的反向代理能直接给隧道用吗？**
+不能——它是 HTTP 层的 TLS 终结型，会破坏 blind TLS 模型。它能做
+什么（给管理台做 HTTPS 前置）以及 Docker 透传替代方案，见
+[NAS 反代一节](deploy-reference.zh-CN.md#nas-自带反代群晖-dsm-等)。
+
+## 部署中
+
+**setup 向导填完一直卡在签发证书？**
+按顺序排查：DNS provider 凭据确实有 DNS 编辑权限；域名 A 记录指
+向服务器；换 Let's Encrypt staging 预设重试（限额宽松）；打开控
+制台 **Jobs** 页看每个任务的状态、错误详情与下次重试——若日志出
+现 propagation timeout WARN，调高 `ACME_DNS_PROPAGATION_TIMEOUT_MS`
+（如 `30000`）。
+
+**浏览器提示证书不受信任？**
+这是 `ISSUER=local` 局域网试跑的固有现象（自签本地 CA）。两条出
+路：把 `data/local-ca.pem` 交给访客（`--cacert`），或换
+`ISSUER=acme` 加真实域名——见
+[docs/acme.zh-CN.md](acme.zh-CN.md)。
+
+**CLI 连不上服务器？**
+`OPENTUNNEL_API` 要与路径匹配：直连是
+`https://tunnel.example.com:8443`（带端口）；SNI 透传是
+`https://tunnel.example.com`（不带端口）。local CA 下还必须信任
+它：`opentunnel --ca-cert data/local-ca.pem route add 4096`；
+ACME 下不需要 `--ca-cert`。
+
+## 部署后运维
+
+**怎么升级到新版本？**
+拉新镜像（或 `docker compose -f docker-compose.prod.yml up -d
+--build server` 重新构建）并重建容器——完整流程含升级前强制备份
+见 [operations.zh-CN.md](operations.zh-CN.md#升级与回滚)。SQLite
+schema 迁移在启动时自动应用，且只向前推进。
+
+**怎么备份？**
+首选：管理控制台的 **备份** 页一键创建在线快照并通过浏览器下载
+（保留最近 5 份，不停机）。备选：`scripts/backup.sh` 做一致性在线
+快照到 `data-backups/`——细节与恢复步骤见
+[operations.zh-CN.md](operations.zh-CN.md#备份与恢复)。所有持久化
+数据都在 `./data/`。
+
+**忘记管理台密码？**
+先停服务端，然后：
+
+```sh
+docker compose -f docker-compose.prod.yml run --rm server \
+  opentunnel-server reset user [-all] [-yes]
+```
+
+（运行中也可 `docker compose -f docker-compose.prod.yml exec server opentunnel-server reset user`
+——reset CLI 与 SQLite 存储安全共存。）账户清零后 setup 向导重新
+打开，下一个注册者成为新 admin。见
+[operations.zh-CN.md](operations.zh-CN.md#生产环境的管理控制台)。
+
+**访客 URL 带的 `:8443` 能去掉吗？**
+能，两条路：把 relay 本身挪到 443（前提是端口确实空闲），或在
+前面加 SNI 透传反代——都是
+[SNI 透传](deploy-reference.zh-CN.md#有反代sni-透传)的变体。
+
+**想套 Cloudflare CDN？**
+可以——见
+[Cloudflare 在前](deploy-reference.zh-CN.md#cloudflare-在前)，覆盖
+代理（模式 A）与仅 DNS（模式 B）两种拓扑及各自需要的
+`TRUSTED_PROXY_RANGES` 配置。
+
+---
+
+返回 [deploy.zh-CN.md](deploy.zh-CN.md)。

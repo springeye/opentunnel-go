@@ -1,5 +1,5 @@
 # SNI passthrough reverse proxy for the tunnel domain.
-# See docs/deploy.md — "Path 2 — behind a reverse proxy (SNI
+# See docs/deploy-reference.md — "Behind a reverse proxy (SNI
 # passthrough)" and "The NAS's own reverse proxy (DSM & friends)".
 #
 # This is a STANDALONE stack for hosts whose nginx/Traefik already own
@@ -15,7 +15,8 @@
 #   docker compose -f docker-compose.passthrough.yml up -d
 #
 # The proxy routes purely by SNI and never terminates TLS for the
-# tunnel traffic — see the warning in docs/deploy.md, Path 2.
+# tunnel traffic — see the warning in docs/deploy-reference.md,
+# "Behind a reverse proxy (SNI passthrough)".
 
 services:
   passthrough:

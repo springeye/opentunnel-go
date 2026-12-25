@@ -2,7 +2,7 @@
 // setup wizard so a browser-only NAS deployment works without editing
 // compose files or the environment.
 //
-// Priority (highest first), documented in README and docs/deploy.md:
+// Priority (highest first), documented in README and docs/deploy-reference.md:
 //  1. explicitly set environment variables (compose keeps these
 //     working; an env var wins over the file),
 //  2. non-empty values from the config file,

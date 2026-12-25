@@ -51,7 +51,7 @@ ACME 签发（`ISSUER=acme`，RFC 8555 + DNS-01）——见
 
 ## 快速开始
 
-**TL;DR：三条命令加一个浏览器向导即可跑起来 —— 见[部署指南](docs/deploy.zh-CN.md)。**
+**TL;DR：三条命令加一个浏览器向导即可跑起来 —— 见[选择你的部署路径](docs/deploy.zh-CN.md)。**
 
 ```sh
 docker compose up -d server
@@ -81,14 +81,14 @@ curl --resolve '<route>.<id>.localhost:8443:127.0.0.1' \
 本文档亦有网站版本：<https://springeye.github.io/opentunnel-go/>
 
 VPS/NAS 生产部署只需三条命令和一个浏览器向导——见
-[部署指南](docs/deploy.zh-CN.md)。
+[选择你的部署路径](docs/deploy.zh-CN.md)。
 
 | 文档 | 内容 |
 | --- | --- |
 | [docs/configuration.zh-CN.md](docs/configuration.zh-CN.md) | 全部环境变量、默认值与含义 |
 | [docs/acme.zh-CN.md](docs/acme.zh-CN.md) | 标准 ACME 签发、DNS provider、CSR 要求、已知兼容 CA |
 | [docs/admin-console.zh-CN.md](docs/admin-console.zh-CN.md) | 账户、setup 向导、设置与重新配置、控制台各页面 |
-| [docs/deploy.zh-CN.md](docs/deploy.zh-CN.md) | 生产部署、DNS 拓扑、备份、升级 |
+| [docs/deploy.zh-CN.md](docs/deploy.zh-CN.md) | 选择你的部署路径（局域网试跑 / VPS / NAS），另含参考、运维与 FAQ |
 | [CHANGELOG.md](CHANGELOG.md) | 版本历史 |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | 构建、测试、参与贡献 |
 | [SECURITY.md](SECURITY.md) | 安全策略与漏洞报告 |

@@ -57,15 +57,16 @@ services:
       DNS_PROVIDER: ${DNS_PROVIDER:-cloudflare}
       CLOUDFLARE_ZONE_ID: ${CLOUDFLARE_ZONE_ID:-}
       CLOUDFLARE_API_TOKEN: ${CLOUDFLARE_API_TOKEN:-}
-      # Rate limiting behind a proxy (docs/deploy.md, "Rate limiting and
-      # topology"): mode A (all traffic through Cloudflare) sets this to
-      # the Cloudflare IP ranges; mode B (direct 8443) keeps it off.
+      # Rate limiting behind a proxy (docs/deploy-reference.md,
+      # "Cloudflare in front" / "Rate-limiting caveat"): mode A (all
+      # traffic through Cloudflare) sets this to the Cloudflare IP
+      # ranges; mode B (direct 8443) keeps it off.
       TRUSTED_PROXY_RANGES: ${TRUSTED_PROXY_RANGES:-off}
       # Admin console (M9): on by default on :9090 with account login —
       # the first visit to /setup creates the admin account. Set
       # ADMIN_LISTEN=off in the override file to remove the console
       # entirely. Keep the port firewalled or behind a TLS-terminating
-      # proxy (docs/deploy.md); there is no shared token anymore.
+      # proxy (docs/deploy-reference.md); there is no shared token anymore.
       ADMIN_LISTEN: ${ADMIN_LISTEN:-:9090}
     volumes:
       - ./data:/data
