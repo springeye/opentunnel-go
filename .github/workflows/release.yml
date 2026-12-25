@@ -91,7 +91,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Docker metadata (ghcr)
         id: meta_ghcr
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@v6
         with:
           images: ghcr.io/springeye/opentunnel-go
           tags: |
@@ -126,7 +126,7 @@ jobs:
       - name: Docker metadata (Docker Hub)
         id: meta_dockerhub
         if: ${{ vars.DOCKERHUB_NAMESPACE != '' }}
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@v6
         with:
           images: docker.io/${{ vars.DOCKERHUB_NAMESPACE }}/opentunnel-go
           tags: |
