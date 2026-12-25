@@ -6,7 +6,22 @@ With `ISSUER=acme` the server issues certificates through standard
 RFC 8555 ACME with DNS-01 challenges — tested end-to-end against
 [Pebble](https://github.com/letsencrypt/pebble) with external account
 binding, and written against the upstream Rust server's client, so it
-works with Let's Encrypt and ZeroSSL:
+works with Let's Encrypt, ZeroSSL, Google Trust Services, SSL.com and
+other conformant CAs:
+
+**The browser path comes first:** the setup wizard — and afterwards
+Settings → Reconfigure — configures all of this in the web console:
+the CA preset, its EAB credentials (where required), the DNS provider
+and its credential fields, and the ACME contact email, writing
+`data/config.json`. The environment variables shown below are the
+override path (an explicitly set one wins over the config file). The
+CA preset dropdown covers Let's Encrypt production and staging,
+Google Trust Services (production and test), ZeroSSL and SSL.com,
+each with its directory URL set automatically — see
+[admin-console.md](admin-console.md) and
+[configuration.md](configuration.md) ("How configuration works").
+
+Override-path example (env):
 
 ```sh
 # Let's Encrypt (production directory is the default ACME_URL)
@@ -17,6 +32,8 @@ CLOUDFLARE_ZONE_ID=your-zone-id \
 CLOUDFLARE_API_TOKEN=your-token \
 ./opentunnel-server
 ```
+
+Override-path example (env):
 
 ```sh
 # ZeroSSL (external account binding required)
@@ -29,18 +46,6 @@ DNS_PROVIDER=exec \
 DNS_HOOK=/usr/local/bin/dns-hook \
 ./opentunnel-server
 ```
-
-**The browser path comes first:** the setup wizard — and afterwards
-Settings → Reconfigure — configures all of this in the web console:
-the CA preset, its EAB credentials (where required), the DNS provider
-and its credential fields, and the ACME contact email, writing
-`data/config.json`. The environment variables shown above are the
-override path (an explicitly set one wins over the config file). The
-CA preset dropdown covers Let's Encrypt production and staging,
-Google Trust Services (production and test), ZeroSSL and SSL.com,
-each with its directory URL set automatically — see
-[admin-console.md](admin-console.md) and
-[configuration.md](configuration.md) ("How configuration works").
 
 - The ACME account key is a P-256 private JWK: preset
   `ACME_ACCOUNT_KEY_JWK` to keep the same CA account across
@@ -143,7 +148,7 @@ the directory URL is set automatically.
 | ZeroSSL | required | 90 d | `ACME_URL=https://acme.zerossl.com/v2/DigitalCertificateServer` |
 | Google Trust Services | required | 90 d | `https://dv.acme-v02.api.pki.goog/directory` |
 | Buypass Go SSL | required | 180 d | `https://api.buypass.com/acme/directory` |
-| ssl.com | required | 90 d | |
+| SSL.com | required | 90 d | |
 | Actalis | not required | 90 d | Free tier aimed at Italian customers |
 | Sectigo / DigiCert / GlobalSign / Entrust | varies | varies | Commercial ACME on paid SKUs |
-| step-ca / HashiCorp Vault PKI / EJBCA | n/a | your policy | Self-hosted standard ACME: point `ACME_URL` at it and trust the private root via `OPENTUNNEL_CA_CERT` |
+| step-ca / HashiCorp Vault PKI / EJBCA | n/a | your policy | Self-hosted standard ACME: point `ACME_URL` at it; give the server its root with `ACME_CA_BUNDLE` (a PEM file) so the ACME directory connection is trusted, and give clients the same root — the official CLI via `--ca-cert` / `OPENTUNNEL_CA_CERT`, visitors via their OS trust store |

@@ -5,8 +5,21 @@
 设置 `ISSUER=acme` 后，服务端通过标准 RFC 8555 ACME + DNS-01 挑战
 签发证书——已对 [Pebble](https://github.com/letsencrypt/pebble)
 （含 external account binding）做端到端测试，实现参照上游 Rust
-服务端的 ACME 客户端编写，因此可与 Let's Encrypt 和 ZeroSSL 配合
-使用：
+服务端的 ACME 客户端编写，因此可与 Let's Encrypt、ZeroSSL、Google Trust Services、SSL.com
+及其他合规 CA 配合使用：
+
+**先走浏览器路径：** setup 向导——以及之后的 Settings →
+Reconfigure——在 Web 控制台里完成这里的全部配置：CA 预设、所需
+的 EAB 凭证、DNS provider 及其凭证字段、ACME 联系邮箱，并写入
+`data/config.json`。下面的环境变量是覆盖路径（显式设置的变量
+优先于 config 文件）。CA 预设下拉框覆盖 Let's Encrypt 生产与
+staging、Google Trust Services（生产与测试）、ZeroSSL 与
+SSL.com，directory URL 均自动填好——见
+[admin-console.zh-CN.md](admin-console.zh-CN.md) 与
+[configuration.zh-CN.md](configuration.zh-CN.md)（"配置是如何
+生效的"）。
+
+覆盖路径示例（环境变量）：
 
 ```sh
 # Let's Encrypt（默认 ACME_URL 即生产 directory）
@@ -17,6 +30,8 @@ CLOUDFLARE_ZONE_ID=your-zone-id \
 CLOUDFLARE_API_TOKEN=your-token \
 ./opentunnel-server
 ```
+
+覆盖路径示例（环境变量）：
 
 ```sh
 # ZeroSSL（必须 external account binding）
@@ -29,17 +44,6 @@ DNS_PROVIDER=exec \
 DNS_HOOK=/usr/local/bin/dns-hook \
 ./opentunnel-server
 ```
-
-**先走浏览器路径：** setup 向导——以及之后的 Settings →
-Reconfigure——在 Web 控制台里完成这里的全部配置：CA 预设、所需
-的 EAB 凭证、DNS provider 及其凭证字段、ACME 联系邮箱，并写入
-`data/config.json`。上面的环境变量是覆盖路径（显式设置的变量
-优先于 config 文件）。CA 预设下拉框覆盖 Let's Encrypt 生产与
-staging、Google Trust Services（生产与测试）、ZeroSSL 与
-SSL.com，directory URL 均自动填好——见
-[admin-console.zh-CN.md](admin-console.zh-CN.md) 与
-[configuration.zh-CN.md](configuration.zh-CN.md)（"配置是如何
-生效的"）。
 
 - ACME 账户密钥是 P-256 私钥 JWK：预先设置 `ACME_ACCOUNT_KEY_JWK`
   可在多次部署间复用同一 CA 账户；不设置则首次使用时自动生成并
@@ -127,7 +131,7 @@ SSL.com，directory URL 自动填好。
 | ZeroSSL | 需要 | 90 天 | `ACME_URL=https://acme.zerossl.com/v2/DigitalCertificateServer` |
 | Google Trust Services | 需要 | 90 天 | `https://dv.acme-v02.api.pki.goog/directory` |
 | Buypass Go SSL | 需要 | 180 天 | `https://api.buypass.com/acme/directory` |
-| ssl.com | 需要 | 90 天 | |
+| SSL.com | 需要 | 90 天 | |
 | Actalis | 不需要 | 90 天 | 免费额度面向意大利客户 |
 | Sectigo / DigiCert / GlobalSign / Entrust | 视产品 | 视产品 | 付费 SKU 上的商业 ACME |
-| step-ca / HashiCorp Vault PKI / EJBCA | 不适用 | 自定策略 | 自托管标准 ACME：把 `ACME_URL` 指过去，并用 `OPENTUNNEL_CA_CERT` 信任其私有根证书 |
+| step-ca / HashiCorp Vault PKI / EJBCA | 不适用 | 自定策略 | 自托管标准 ACME：把 `ACME_URL` 指过去；用 `ACME_CA_BUNDLE`（PEM 文件）把它的根证书交给服务端，使 ACME directory 连接受信任，并把同一根证书发给客户端——官方 CLI 经 `--ca-cert` / `OPENTUNNEL_CA_CERT`（CLI 的变量），访客则依赖操作系统信任库 |
