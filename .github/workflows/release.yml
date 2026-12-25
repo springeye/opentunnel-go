@@ -37,7 +37,7 @@ jobs:
             pkg/opentunnel-go-${version}-linux-${{ matrix.goarch }}/
           tar -czf "dist/opentunnel-go-${version}-linux-${{ matrix.goarch }}.tar.gz" \
             -C pkg "opentunnel-go-${version}-linux-${{ matrix.goarch }}"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: opentunnel-go-${{ github.ref_name }}-linux-${{ matrix.goarch }}
           path: dist/*.tar.gz
