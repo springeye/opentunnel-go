@@ -246,6 +246,9 @@ func TestAcmeAggregateValidation(t *testing.T) {
 	setEnv(t, "DNS_PROVIDER", "challtestsrv")
 	setEnv(t, "CLOUDFLARE_ZONE_ID", "")
 	setEnv(t, "CLOUDFLARE_API_TOKEN", "")
+	// Clear ambient CI env (the Pebble job exports a real
+	// CHALLTESTSRV_URL); the test needs it unset to be "missing".
+	setEnv(t, "CHALLTESTSRV_URL", "")
 	if _, err := Load([]string{}); err == nil || !strings.Contains(err.Error(), "CHALLTESTSRV_URL") {
 		t.Errorf("want CHALLTESTSRV_URL in the list, got %v", err)
 	}
