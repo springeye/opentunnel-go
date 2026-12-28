@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 
 	"github.com/springeye/opentunnel-go/internal/cert"
 )
@@ -333,17 +334,54 @@ func (c *Config) Validate() error {
 	case "local":
 		// the M3 path: an insecure local test CA
 	case "acme":
-		// standard RFC 8555 issuance (M6)
+		// Standard RFC 8555 issuance (M6): collect every problem and
+		// report them all at once, so self-hosters do not fix one
+		// missing variable per restart.
+		var missing []string
 		if c.ACMEEmail == "" {
-			return fmt.Errorf("ACME_EMAIL is required with ISSUER=acme")
+			missing = append(missing, "ACME_EMAIL (ACME account contact)")
 		}
 		if (c.ACMEEABKid == "") != (c.ACMEEABHMACKey == "") {
-			return fmt.Errorf("ACME_EAB_KID and ACME_EAB_HMAC_KEY must be given together")
+			missing = append(missing, "ACME_EAB_KID and ACME_EAB_HMAC_KEY must be given together (external account binding, e.g. ZeroSSL)")
 		}
 		switch c.DNSProvider {
-		case "cloudflare", "dnspod", "aliyun", "route53", "huawei", "exec", "challtestsrv":
+		case "cloudflare":
+			if c.CloudflareZoneID == "" {
+				missing = append(missing, "CLOUDFLARE_ZONE_ID (required with DNS_PROVIDER=cloudflare)")
+			}
+			if c.CloudflareAPIToken == "" {
+				missing = append(missing, "CLOUDFLARE_API_TOKEN (required with DNS_PROVIDER=cloudflare)")
+			}
+		case "dnspod":
+			if c.DNSPodID == "" || c.DNSPodKey == "" {
+				missing = append(missing, "DNSPOD_ID and DNSPOD_KEY (required with DNS_PROVIDER=dnspod)")
+			}
+		case "aliyun":
+			if c.AliyunAccessKeyID == "" || c.AliyunAccessKeySecret == "" {
+				missing = append(missing, "ALIYUN_ACCESS_KEY_ID and ALIYUN_ACCESS_KEY_SECRET (required with DNS_PROVIDER=aliyun)")
+			}
+		case "route53":
+			if c.AWSAccessKeyID == "" || c.AWSSecretAccessKey == "" {
+				missing = append(missing, "AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY (required with DNS_PROVIDER=route53)")
+			}
+		case "huawei":
+			if c.HuaweiAccessKey == "" || c.HuaweiSecretKey == "" || c.HuaweiZoneID == "" {
+				missing = append(missing, "HUAWEI_ACCESS_KEY, HUAWEI_SECRET_KEY and HUAWEI_ZONE_ID (required with DNS_PROVIDER=huawei)")
+			}
+		case "exec":
+			if c.DNSHook == "" {
+				missing = append(missing, "DNS_HOOK (required with DNS_PROVIDER=exec)")
+			}
+		case "challtestsrv":
+			if c.ChallTestSrvURL == "" {
+				missing = append(missing, "CHALLTESTSRV_URL (required with DNS_PROVIDER=challtestsrv)")
+			}
 		default:
-			return fmt.Errorf("invalid DNS_PROVIDER %q: must be cloudflare, dnspod, aliyun, route53, huawei, exec or challtestsrv", c.DNSProvider)
+			missing = append(missing, fmt.Sprintf("DNS_PROVIDER %q (one of cloudflare|dnspod|aliyun|route53|huawei|exec|challtestsrv)", c.DNSProvider))
+		}
+		if len(missing) > 0 {
+			return fmt.Errorf("ISSUER=acme is missing required configuration: %s; see docs/acme.md for a worked example",
+				strings.Join(missing, "; "))
 		}
 	default:
 		return fmt.Errorf("invalid ISSUER %q: must be local or acme", c.Issuer)
