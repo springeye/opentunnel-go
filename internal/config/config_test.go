@@ -1,6 +1,7 @@
 package config
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/springeye/opentunnel-go/internal/cert"
@@ -167,5 +168,105 @@ func TestAdminConsoleConfig(t *testing.T) {
 	}
 	if cfg.AdminListen != ":9090" || cfg.LogRingLevel != "debug" {
 		t.Errorf("admin config = %q/%q", cfg.AdminListen, cfg.LogRingLevel)
+	}
+}
+
+// With ISSUER=acme, every missing requirement is reported at once in a
+// single aggregated error, and provider credentials are included.
+func TestAcmeAggregateValidation(t *testing.T) {
+	setEnv(t, "ISSUER", "acme")
+	setEnv(t, "DNS_PROVIDER", "bogus")
+	setEnv(t, "ACME_EAB_KID", "kid-only")
+	_, err := Load([]string{})
+	if err == nil {
+		t.Fatal("expected aggregated error")
+	}
+	msg := err.Error()
+	if !strings.HasPrefix(msg, "ISSUER=acme is missing required configuration: ") {
+		t.Fatalf("error %q: want aggregated prefix", msg)
+	}
+	for _, want := range []string{
+		"ACME_EMAIL (ACME account contact)",
+		`DNS_PROVIDER "bogus" (one of cloudflare|exec|challtestsrv)`,
+	} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("error %q: missing %q", msg, want)
+		}
+	}
+	if !strings.Contains(msg, "see docs/acme.md for a worked example") {
+		t.Errorf("error %q: missing docs pointer", msg)
+	}
+	// DNS_PROVIDER=bogus was invalid in this case; the provider-credential
+	// items must appear in a valid-provider case.
+	setEnv(t, "DNS_PROVIDER", "cloudflare")
+	setEnv(t, "ACME_EAB_KID", "")
+	_, err = Load([]string{})
+	if err == nil {
+		t.Fatal("expected aggregated error for missing cloudflare credentials")
+	}
+	msg = err.Error()
+	for _, want := range []string{
+		"ACME_EMAIL (ACME account contact)",
+		"CLOUDFLARE_ZONE_ID (required with DNS_PROVIDER=cloudflare)",
+		"CLOUDFLARE_API_TOKEN (required with DNS_PROVIDER=cloudflare)",
+	} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("error %q: missing %q", msg, want)
+		}
+	}
+
+	// EAB mismatch is folded into the same list.
+	setEnv(t, "CLOUDFLARE_ZONE_ID", "z")
+	setEnv(t, "CLOUDFLARE_API_TOKEN", "tok")
+	setEnv(t, "ACME_EMAIL", "you@example.com")
+	setEnv(t, "ACME_EAB_KID", "kid-only")
+	_, err = Load([]string{})
+	if err == nil {
+		t.Fatal("expected EAB mismatch in the aggregated list")
+	}
+	msg = err.Error()
+	if !strings.Contains(msg, "ACME_EAB_KID and ACME_EAB_HMAC_KEY must be given together") {
+		t.Errorf("error %q: missing EAB item", msg)
+	}
+	if strings.Contains(msg, "ACME_EMAIL") {
+		t.Errorf("error %q: ACME_EMAIL was set and must not be listed", msg)
+	}
+
+	// Fully configured acme passes; challtestsrv needs its URL.
+	setEnv(t, "ACME_EAB_KID", "")
+	if _, err := Load([]string{}); err != nil {
+		t.Fatalf("fully configured acme rejected: %v", err)
+	}
+	setEnv(t, "DNS_PROVIDER", "challtestsrv")
+	setEnv(t, "CLOUDFLARE_ZONE_ID", "")
+	setEnv(t, "CLOUDFLARE_API_TOKEN", "")
+	if _, err := Load([]string{}); err == nil || !strings.Contains(err.Error(), "CHALLTESTSRV_URL") {
+		t.Errorf("want CHALLTESTSRV_URL in the list, got %v", err)
+	}
+	setEnv(t, "CHALLTESTSRV_URL", "http://challtestsrv:8055")
+	if _, err := Load([]string{}); err != nil {
+		t.Fatalf("challtestsrv configured acme rejected: %v", err)
+	}
+	// New built-in providers report their credential sets.
+	setEnv(t, "DNS_PROVIDER", "dnspod")
+	setEnv(t, "CHALLTESTSRV_URL", "")
+	if _, err := Load([]string{}); err == nil || !strings.Contains(err.Error(), "DNSPOD_ID and DNSPOD_KEY") {
+		t.Errorf("want DNSPOD credentials in the list, got %v", err)
+	}
+}
+
+// ISSUER=local (and the surrounding checks) are unaffected by the
+// aggregated acme validation.
+func TestLocalIssuerUnaffected(t *testing.T) {
+	if _, err := Load([]string{}); err != nil {
+		t.Fatalf("local issuer rejected: %v", err)
+	}
+	setEnv(t, "ISSUER", "acme")
+	setEnv(t, "ACME_EMAIL", "you@example.com")
+	setEnv(t, "DNS_PROVIDER", "cloudflare")
+	setEnv(t, "CLOUDFLARE_ZONE_ID", "z")
+	setEnv(t, "CLOUDFLARE_API_TOKEN", "tok")
+	if _, err := Load([]string{}); err != nil {
+		t.Fatalf("valid acme rejected: %v", err)
 	}
 }
