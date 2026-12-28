@@ -63,7 +63,11 @@ Environment variables (flag equivalents exist, flags win):
 relay), `HTTP_LISTEN` (`:8080`, `off` disables), `HTTP_MODE` (`serve` or
 `redirect`; `redirect` answers /health and 301s everything else to HTTPS —
 compose keeps `serve` for local development, upstream production runs
-`redirect`), `LOG_LEVEL` (`info`), `LOG_FORMAT` (`json`|`text`),
+`redirect`). Under Docker Compose every server variable is interpolated
+from `${VAR:-default}`, so the full configuration can be set in a
+project-root `.env` file (template: `.env.example`; `docker compose
+config` previews the resolution).
+`LOG_LEVEL` (`info`), `LOG_FORMAT` (`json`|`text`),
 `DATABASE_FILE` (`./data/opentunnel.db`), `ISSUER` (`local` (the insecure
 test CA) or `acme` (standard RFC 8555 issuance)),
 `TLS_CERT_FILE` + `TLS_KEY_FILE` (explicit API-domain certificate; both or
