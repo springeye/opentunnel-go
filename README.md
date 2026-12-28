@@ -65,6 +65,11 @@ docker compose up -d server
 curl http://localhost:8080/health
 ```
 
+The compose file interpolates every configuration variable from a
+project-root `.env` file (template: [`.env.example`](.env.example);
+`docker compose config` previews the result) — see
+[Deploy › Self-hosting with Docker Compose and .env](docs/deploy.md).
+
 Point the official CLI at it (from the upstream repository) and expose a
 local application on port 4096:
 

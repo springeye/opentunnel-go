@@ -30,6 +30,34 @@ docker compose -f docker-compose.prod.yml up -d
 - **FAQ**——[faq.zh-CN.md](faq.zh-CN.md)
 - 配置变量：[configuration.zh-CN.md](configuration.zh-CN.md)
 
+## 用 Docker Compose 与 .env 自托管
+
+使用仓库内的 `docker-compose.yml`（而非免克隆的
+`docker-compose.prod.yml`）部署时，整个服务通过变量插值配置：compose
+文件中的每个变量都是 `${VAR:-default}` 形式，`docker compose` 会自动
+从项目根目录的 `.env` 文件读取 `${VAR}`。把带注释的模板
+[`.env.example`](../.env.example) 复制为 `.env`，按需取消注释：
+
+```sh
+cp .env.example .env
+$EDITOR .env            # 例如 ISSUER=acme 与 ACME/DNS 变量
+docker compose config   # 预览解析后的环境变量与端口
+docker compose up -d server
+```
+
+`docker compose config` 会打印最终解析结果，是核对服务实际所见配置
+的最快方式。
+
+`ISSUER=acme` 时，启动要求 `ACME_EMAIL`、合法的 `DNS_PROVIDER`
+及其凭据（如 cloudflare 需要 `CLOUDFLARE_ZONE_ID` +
+`CLOUDFLARE_API_TOKEN`，exec 需要 `DNS_HOOK`）；有缺失时服务拒绝
+启动，并在一条错误里**一次性列出**全部缺失变量，而不是每次重启只报
+一个：
+
+```text
+ERROR fatal err="ISSUER=acme is missing required configuration: ACME_EMAIL (ACME account contact); CLOUDFLARE_ZONE_ID (required with DNS_PROVIDER=cloudflare); see docs/acme.md for a worked example"
+```
+
 ---
 
 返回 [README](../README.zh-CN.md)。
