@@ -187,11 +187,17 @@ func TestAcmeAggregateValidation(t *testing.T) {
 	}
 	for _, want := range []string{
 		"ACME_EMAIL (ACME account contact)",
-		`DNS_PROVIDER "bogus" (one of cloudflare|exec|challtestsrv)`,
+		`DNS_PROVIDER "bogus" (one of cloudflare|dnspod|aliyun|route53|huawei|exec|challtestsrv)`,
 	} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("error %q: missing %q", msg, want)
 		}
+	}
+	// The wizard alternative is offered alongside the fix (the prod
+	// compose can boot with zero variables and configure through
+	// /setup instead).
+	if !strings.Contains(msg, "setup wizard at http://<host>:9090/setup") {
+		t.Errorf("error %q: missing setup-wizard hint", msg)
 	}
 	if !strings.Contains(msg, "see docs/acme.md for a worked example") {
 		t.Errorf("error %q: missing docs pointer", msg)

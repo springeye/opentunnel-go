@@ -380,7 +380,8 @@ func (c *Config) Validate() error {
 			missing = append(missing, fmt.Sprintf("DNS_PROVIDER %q (one of cloudflare|dnspod|aliyun|route53|huawei|exec|challtestsrv)", c.DNSProvider))
 		}
 		if len(missing) > 0 {
-			return fmt.Errorf("ISSUER=acme is missing required configuration: %s; see docs/acme.md for a worked example",
+			return fmt.Errorf("ISSUER=acme is missing required configuration: %s; see docs/acme.md for a worked example\n"+
+				"or unset ISSUER (and the other ACME_*/DNS_* variables) and configure through the setup wizard at http://<host>:9090/setup after boot",
 				strings.Join(missing, "; "))
 		}
 	default:

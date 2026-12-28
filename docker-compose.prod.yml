@@ -33,6 +33,21 @@
 #   -f docker-compose.prod.override.yml).
 #
 # Secrets and deployment steps: see docs/deploy.md.
+#
+# Wizard first (the default): every `${VAR:-}` below passes an EMPTY
+# string when the variable is unset, and the server treats an
+# empty-string variable as "not explicitly set" — so a fresh machine
+# needs no .env at all:
+#
+#   curl -O ...docker-compose.prod.yml && docker compose -f ... up -d
+#
+# boots with the insecure local test CA and the setup wizard on
+# http://<host>:9090/setup, which collects the domain, issuer and DNS
+# credentials into data/config.json and restarts the server.
+#
+# Setting ISSUER=acme (plus ACME_EMAIL, DNS_PROVIDER and its
+# credentials) in the environment or an .env file is the advanced path
+# that skips the wizard.
 
 services:
   server:
@@ -42,7 +57,39 @@ services:
     image: ghcr.io/springeye/opentunnel-go:latest
     restart: unless-stopped
     environment:
-      OPENTUNNEL_DOMAIN: ${OPENTUNNEL_DOMAIN:-tunnel.example.com}
+      # Posture values are explicit; everything the setup wizard owns
+      # is an empty-string passthrough: `${VAR:-}` passes "" when
+      # unset, and the server treats an empty-string variable as "not
+      # explicitly set" (env vars > config.json > defaults), so the
+      # wizard's data/config.json — including a later domain change —
+      # always applies on a rebuild.
+      #
+      # Wizard-owned passthrough (do NOT hardcode values here):
+      OPENTUNNEL_DOMAIN: ${OPENTUNNEL_DOMAIN:-}
+      ISSUER: ${ISSUER:-}
+      ACME_URL: ${ACME_URL:-}
+      ACME_EMAIL: ${ACME_EMAIL:-}
+      ACME_EAB_KID: ${ACME_EAB_KID:-}
+      ACME_EAB_HMAC_KEY: ${ACME_EAB_HMAC_KEY:-}
+      ACME_ACCOUNT_KEY_JWK: ${ACME_ACCOUNT_KEY_JWK:-}
+      ACME_CA_BUNDLE: ${ACME_CA_BUNDLE:-}
+      DNS_PROVIDER: ${DNS_PROVIDER:-}
+      DNS_HOOK: ${DNS_HOOK:-}
+      CHALLTESTSRV_URL: ${CHALLTESTSRV_URL:-}
+      CLOUDFLARE_ZONE_ID: ${CLOUDFLARE_ZONE_ID:-}
+      CLOUDFLARE_API_TOKEN: ${CLOUDFLARE_API_TOKEN:-}
+      DNSPOD_ID: ${DNSPOD_ID:-}
+      DNSPOD_KEY: ${DNSPOD_KEY:-}
+      ALIYUN_ACCESS_KEY_ID: ${ALIYUN_ACCESS_KEY_ID:-}
+      ALIYUN_ACCESS_KEY_SECRET: ${ALIYUN_ACCESS_KEY_SECRET:-}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+      AWS_SESSION_TOKEN: ${AWS_SESSION_TOKEN:-}
+      AWS_ROUTE53_HOSTED_ZONE_ID: ${AWS_ROUTE53_HOSTED_ZONE_ID:-}
+      HUAWEI_ACCESS_KEY: ${HUAWEI_ACCESS_KEY:-}
+      HUAWEI_SECRET_KEY: ${HUAWEI_SECRET_KEY:-}
+      HUAWEI_ZONE_ID: ${HUAWEI_ZONE_ID:-}
+      # Static deployment posture stays explicit:
       LOG_LEVEL: info
       LOG_FORMAT: json
       DATABASE_FILE: /data/opentunnel.db
@@ -50,13 +97,6 @@ services:
       # everything else 301s to HTTPS. 8080 stays bound inside the
       # container (the image healthcheck reads it) but is NOT published.
       HTTP_MODE: redirect
-      # Issuer: set these in the environment (or the override file)
-      # before `up`. ACME issues for tunnel.example.com; see docs/deploy.md.
-      ISSUER: ${ISSUER:-acme}
-      ACME_EMAIL: ${ACME_EMAIL:-}
-      DNS_PROVIDER: ${DNS_PROVIDER:-cloudflare}
-      CLOUDFLARE_ZONE_ID: ${CLOUDFLARE_ZONE_ID:-}
-      CLOUDFLARE_API_TOKEN: ${CLOUDFLARE_API_TOKEN:-}
       # Rate limiting behind a proxy (docs/deploy-reference.md,
       # "Cloudflare in front" / "Rate-limiting caveat"): mode A (all
       # traffic through Cloudflare) sets this to the Cloudflare IP
