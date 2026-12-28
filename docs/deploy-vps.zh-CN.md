@@ -10,7 +10,7 @@
 | # | 前置条件 | 是否必须 | 说明 |
 | --- | --- | --- | --- |
 | 1 | 一个你自己控制的域名，DNS A 记录指向服务器 | 签真实证书时**必须** | ACME 需要公网域名 |
-| 2 | DNS provider 的 API 凭据 | `ISSUER=acme` 时**必须** | ACME DNS-01 挑战使用——见[参考手册](deploy-reference.zh-CN.md#dns-provider-凭据) |
+| 2 | DNS provider 的 API 凭据 | `ISSUER=acme` 时**必须** | ACME DNS-01 挑战使用；在第 3 步的 setup 向导里填写即可——**不需要** `.env`（`.env` 是跳过向导的高级路径，见[参考手册](deploy-reference.zh-CN.md)） |
 | 3 | 防火墙/安全组放行入站 TCP **8443** | **必须** | **不需要 80/443。** 用 `TLS_LISTEN` 可改成任意空闲端口 |
 | 4 | Docker + Docker Compose | **必须** | 唯一的软件前置条件 |
 
@@ -45,6 +45,26 @@ compose 文件引用每次 release 都会发布的现成镜像
 5. **Apply**——向导写入 `data/config.json`（权限 0600），服务端
    自行重启。盯住 `/setup/status`：它显示证书签发进度，就绪
    （**ready**）后显示有效期。
+
+## 跳过向导（高级路径）
+
+仅当你需要在首次启动前就把配置固定死时使用：在
+`docker-compose.prod.yml` 旁写一个 `.env`。其中显式设置的值会压过
+向导写的 `data/config.json`。域名托管在 DNSPod / 腾讯云的示例：
+
+```sh
+cat > .env <<'EOF'
+OPENTUNNEL_DOMAIN=tunnel.example.com
+ISSUER=acme
+ACME_EMAIL=you@example.com
+DNS_PROVIDER=dnspod
+DNSPOD_ID=your-token-id
+DNSPOD_KEY=your-token-key
+EOF
+docker compose -f docker-compose.prod.yml up -d
+```
+
+一律用占位值——真实域名、令牌 ID 与 Key 绝不入库。
 
 ## 已上线
 

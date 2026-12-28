@@ -11,7 +11,7 @@ a VPS with a public IP. Production instance: domain
 | # | Prerequisite | Required? | Notes |
 | --- | --- | --- | --- |
 | 1 | A domain you control, with a DNS A record pointing at the server | **Required** for real certificates | ACME needs a public domain |
-| 2 | DNS provider API credentials | **Required** for `ISSUER=acme` | Used for the ACME DNS-01 challenge — see the [reference manual](deploy-reference.md#dns-provider-credentials) |
+| 2 | DNS provider API credentials | **Required** for `ISSUER=acme` | Used for the ACME DNS-01 challenge; enter them in the setup wizard at step 3 — no `.env` needed (`.env` is the advanced skip-the-wizard path, see the [reference manual](deploy-reference.md)) |
 | 3 | Inbound TCP **8443** allowed in the firewall/security group | **Required** | **80/443 are NOT needed.** Change it with `TLS_LISTEN` to any free port |
 | 4 | Docker + Docker Compose | **Required** | The only software prerequisite |
 
@@ -48,6 +48,27 @@ too).
 5. **Apply** — the wizard writes `data/config.json` (mode 0600) and
    the server restarts itself. Watch `/setup/status`: it shows the
    certificate being issued, and once **ready**, its expiry.
+
+## Skipping the wizard (advanced)
+
+Only if you want the configuration fixed before the first boot: write
+an `.env` next to `docker-compose.prod.yml`. Values set there win over
+the wizard's `data/config.json`. Example for a domain managed on
+DNSPod / Tencent Cloud:
+
+```sh
+cat > .env <<'EOF'
+OPENTUNNEL_DOMAIN=tunnel.example.com
+ISSUER=acme
+ACME_EMAIL=you@example.com
+DNS_PROVIDER=dnspod
+DNSPOD_ID=your-token-id
+DNSPOD_KEY=your-token-key
+EOF
+docker compose -f docker-compose.prod.yml up -d
+```
+
+Placeholders only — never commit real domains, token IDs or keys.
 
 ## You are now live
 

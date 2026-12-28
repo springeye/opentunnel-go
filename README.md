@@ -69,6 +69,9 @@ The compose file interpolates every configuration variable from a
 project-root `.env` file (template: [`.env.example`](.env.example);
 `docker compose config` previews the result) — see
 [Deploy › Self-hosting with Docker Compose and .env](docs/deploy.md).
+That is the advanced path for skipping the setup wizard: leave `.env`
+absent or empty and the wizard (`http://<host>:9090/setup`) owns the
+configuration.
 
 Point the official CLI at it (from the upstream repository) and expose a
 local application on port 4096:

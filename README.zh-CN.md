@@ -58,6 +58,12 @@ docker compose up -d server
 curl http://localhost:8080/health
 ```
 
+compose 文件会从项目根目录的 `.env` 文件插值读取全部配置变量（模板：
+[`.env.example`](.env.example)；`docker compose config` 可预览解析
+结果）——见[部署 › 用 Docker Compose 与 .env 自托管](docs/deploy.zh-CN.md)。
+这是跳过 setup 向导的高级路径：不写 `.env`（或保持全空），配置就由
+向导（`http://<host>:9090/setup`）决定。
+
 把官方 CLI（来自上游仓库）指向服务端，并将本机 4096 端口上的应用
 暴露出去：
 

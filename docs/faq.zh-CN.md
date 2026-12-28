@@ -30,6 +30,32 @@
 
 ## 部署中
 
+**服务启动直接报 `ACME_EMAIL is required` 拒绝启动？**
+说明环境变量或 `.env` 里**显式**设置了 `ISSUER=acme`，但配套凭据
+没给全。两条出路：要么补齐 ACME 配置（`ACME_EMAIL`、
+`DNS_PROVIDER` 及其凭据——见
+[docs/acme.zh-CN.md](acme.zh-CN.md)）；要么删掉 `ISSUER` 这一行
+（以及其它 `ACME_*`/`DNS_*` 行），让它们不再压过向导，启动后到
+`http://<host>:9090/setup` 用向导完成全部配置。prod compose 对这
+些变量默认只做空串透传，正是为了让向导说了算；空串永远不会触发
+这条校验。启动错误信息本身也会提示向导路径。
+
+**域名托管在 DNSPod / 腾讯云怎么配？**
+在 setup 向导里选 `dnspod`，粘贴 DNSPod 令牌的 ID
+（`DNSPOD_ID`）和 Key（`DNSPOD_KEY`）——在 console.dnspod.cn 的
+「账户 → 管理 API 令牌」创建。对应的 `.env` 写法（跳过向导的高级
+路径）：
+
+```sh
+ISSUER=acme
+ACME_EMAIL=you@example.com
+DNS_PROVIDER=dnspod
+DNSPOD_ID=your-token-id
+DNSPOD_KEY=your-token-key
+```
+
+一律用占位值——真实令牌 ID 与 Key 绝不入库。
+
 **setup 向导填完一直卡在签发证书？**
 按顺序排查：DNS provider 凭据确实有 DNS 编辑权限；域名 A 记录指
 向服务器；换 Let's Encrypt staging 预设重试（限额宽松）；打开控

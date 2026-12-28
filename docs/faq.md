@@ -34,6 +34,34 @@ passthrough alternative.
 
 ## During deployment
 
+**The server refuses to start with `ACME_EMAIL is required`.**
+You (or an old guide) explicitly set `ISSUER=acme` in the environment
+or `.env` without the matching credentials. Two ways out: either
+complete the ACME configuration (`ACME_EMAIL`, `DNS_PROVIDER` and its
+credentials — see [docs/acme.md](acme.md)), or delete the `ISSUER`
+line (and the other `ACME_*`/`DNS_*` lines) so nothing overrides the
+wizard, and configure everything at `http://<host>:9090/setup` after
+boot. The prod compose file passes empty strings for these variables
+by default precisely so the wizard stays in charge; an empty value
+never triggers the check. The startup error itself also offers the
+wizard path.
+
+**How do I configure a domain managed on DNSPod / Tencent Cloud?**
+Pick `dnspod` in the setup wizard and paste a DNSPod token's ID
+(`DNSPOD_ID`) and key (`DNSPOD_KEY`) — created at
+console.dnspod.cn under Account → "Manage API Tokens". The `.env`
+equivalent (advanced skip-the-wizard path):
+
+```sh
+ISSUER=acme
+ACME_EMAIL=you@example.com
+DNS_PROVIDER=dnspod
+DNSPOD_ID=your-token-id
+DNSPOD_KEY=your-token-key
+```
+
+Placeholders only — never commit real token IDs or keys.
+
 **The setup wizard is stuck on "issuing certificate".**
 Check, in order: the DNS provider credentials actually have DNS edit
 permission; the domain's A record points at the server; retry with

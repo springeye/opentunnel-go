@@ -64,9 +64,16 @@ relay), `HTTP_LISTEN` (`:8080`, `off` disables), `HTTP_MODE` (`serve` or
 `redirect`; `redirect` answers /health and 301s everything else to HTTPS —
 compose keeps `serve` for local development, upstream production runs
 `redirect`). Under Docker Compose every server variable is interpolated
-from `${VAR:-default}`, so the full configuration can be set in a
-project-root `.env` file (template: `.env.example`; `docker compose
-config` previews the resolution).
+from `${VAR:-default}`. The prod compose keeps that interpolation a
+PURE passthrough (`${VAR:-}`, empty string) for everything the setup
+wizard owns (domain, issuer, ACME email, DNS provider and its
+credentials): an empty-string variable counts as "not explicitly set",
+so the wizard's `data/config.json` always applies, even after a
+container rebuild. Never hardcode wizard-owned values in a compose
+file; static deployment posture (HTTP_MODE, LOG_LEVEL, ADMIN_LISTEN,
+TRUSTED_PROXY_RANGES, ports) stays explicit. The full configuration can
+be set in a project-root `.env` file (template: `.env.example`;
+`docker compose config` previews the resolution).
 `LOG_LEVEL` (`info`), `LOG_FORMAT` (`json`|`text`),
 `DATABASE_FILE` (`./data/opentunnel.db`), `ISSUER` (`local` (the insecure
 test CA) or `acme` (standard RFC 8555 issuance)),
@@ -156,6 +163,11 @@ the `.zh-CN.md` suffix (e.g. `docs/deploy.md` / `docs/deploy.zh-CN.md`).
 Sections must correspond one-to-one; when you change an English doc,
 update the matching Chinese file in the same change, and on conflict the
 English text wins.
+
+Documentation carriers: user-facing changes must stay in sync across
+every carrier — the bilingual `docs/*.md` tree, `README.md`, and the
+VitePress docs site (navigation and landing content included). Verify
+the docs build before pushing.
 
 ## Milestones
 

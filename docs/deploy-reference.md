@@ -358,12 +358,23 @@ wizard rewrites `data/config.json`) and re-issuing the certificates.
 While staging applies, the status page badges it as a test
 environment.
 
-## Configuration via environment variables (the classic path)
+## Configuration via environment variables (the advanced path)
 
 This is the **alternative path** — for automation, unattended
-installs and temporary overrides. The primary path is the browser
-wizard; the wizard writes `data/config.json`, and the explicitly set
-variables below override it.
+installs and temporary overrides; you only need it to **skip the
+wizard**. The primary path is the browser wizard at
+`http://<host>:9090/setup`; the wizard writes `data/config.json`, and
+the explicitly set variables below override it.
+
+Two subtleties make the two paths compatible:
+
+- `docker-compose.prod.yml` passes every wizard-owned variable as
+  `${VAR:-}` — an EMPTY string when unset — and the server treats an
+  empty-string variable as "not explicitly set", so the compose file
+  never overrides the wizard's values.
+- A variable counts as explicit only when it is set to a NON-empty
+  value (in the environment or in `.env`); only then does it win over
+  `data/config.json`.
 
 ```sh
 # 1. Build and start (add --build when building from source)
@@ -382,7 +393,14 @@ wizard's file can coexist — the file only fills the unset variables.
 The ACME DNS-01 challenge is created through the DNS provider
 configured with `DNS_PROVIDER` and its credential variables — see
 "DNS provider credentials" above. The wizard's credential fields map
-one to one onto those variables.
+one to one onto those variables. Example for a domain managed on
+DNSPod / Tencent Cloud:
+
+```sh
+$env:ISSUER="acme"; $env:ACME_EMAIL="you@example.com"
+$env:DNS_PROVIDER="dnspod"; $env:DNSPOD_ID="<token-id>"; $env:DNSPOD_KEY="<token-key>"
+docker compose -f docker-compose.prod.yml up -d server
+```
 
 ### The `.env` file
 

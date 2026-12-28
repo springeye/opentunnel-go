@@ -312,11 +312,19 @@ DNS 配置反复重试也不心疼，但证书不被浏览器信任。之后切�
 着重新应用配置（向导重写 `data/config.json`）并重新签发。staging
 生效期间，状态页面会以测试环境徽章标注。
 
-## 用环境变量配置（传统路径）
+## 用环境变量配置（高级路径）
 
-这是**备选路径**——面向自动化、无人值守安装与临时覆盖。主路径
-是浏览器向导：向导写入 `data/config.json`，下面显式设置的变量会
-覆盖它。
+这是**备选路径**——面向自动化、无人值守安装与临时覆盖；只在需要
+**跳过向导**时才用。主路径是 `http://<host>:9090/setup` 的浏览器
+向导：向导写入 `data/config.json`，下面显式设置的变量会覆盖它。
+
+两个细节让两条路径互不干扰：
+
+- `docker-compose.prod.yml` 对向导拥有的每个变量只做 `${VAR:-}`
+  空串透传——未设置时传空串，而服务端把「存在但为空串」视为
+  「未显式设置」，所以 compose 文件永远不会压过向导写的值。
+- 只有被设置为**非空值**的变量（环境变量或 `.env`）才算显式设置，
+  才会压过 `data/config.json`。
 
 ```sh
 # 1. 构建并启动（源码构建时加 --build）
@@ -334,7 +342,13 @@ docker compose -f docker-compose.prod.yml logs -f server
 
 ACME DNS-01 挑战通过 `DNS_PROVIDER` 及其凭据变量所配置的 DNS
 provider 创建——见上文"DNS provider 凭据"。向导的凭据字段与这些
-变量一一对应。
+变量一一对应。域名托管在 DNSPod / 腾讯云的示例：
+
+```sh
+$env:ISSUER="acme"; $env:ACME_EMAIL="you@example.com"
+$env:DNS_PROVIDER="dnspod"; $env:DNSPOD_ID="<token-id>"; $env:DNSPOD_KEY="<token-key>"
+docker compose -f docker-compose.prod.yml up -d server
+```
 
 ### `.env` 文件
 

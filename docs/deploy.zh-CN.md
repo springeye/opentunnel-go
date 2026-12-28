@@ -32,11 +32,22 @@ docker compose -f docker-compose.prod.yml up -d
 
 ## 用 Docker Compose 与 .env 自托管
 
-使用仓库内的 `docker-compose.yml`（而非免克隆的
-`docker-compose.prod.yml`）部署时，整个服务通过变量插值配置：compose
-文件中的每个变量都是 `${VAR:-default}` 形式，`docker compose` 会自动
-从项目根目录的 `.env` 文件读取 `${VAR}`。把带注释的模板
-[`.env.example`](../.env.example) 复制为 `.env`，按需取消注释：
+配置分两层，优先级从高到低（显式环境变量 > `data/config.json` > 默认
+值）：
+
+1. **零配置部署 + 向导（推荐的首选路径）。** 两份 compose 文件对向导
+   拥有的每个变量（域名、签发方式、ACME 邮箱、DNS provider 及其凭据）
+   都只做 `${VAR:-}` 空串透传，而服务端把「存在但为空串」的环境变量
+   视为「未显式设置」——因此全新机器完全不需要 `.env`。启动后打开
+   `http://<host>:9090/setup`，向导把配置写入 `data/config.json`，重启
+   或重建容器后依然生效。
+2. **`.env`（高级路径：仅在需要跳过向导时使用）。** compose 文件里的
+   每个变量都是 `${VAR:-default}` 形式，`docker compose` 会自动从项目
+   根目录的 `.env` 文件读取 `${VAR}`。把带注释的模板
+   [`.env.example`](https://github.com/springeye/opentunnel-go/blob/main/.env.example)
+   复制为 `.env`，填入想在部署时就
+   固定的值——`.env` 里显式设置的值会**压过**向导写的配置文件，这也
+   正是模板保持全空/全注释、把决定权留给向导的原因：
 
 ```sh
 cp .env.example .env
@@ -45,17 +56,39 @@ docker compose config   # 预览解析后的环境变量与端口
 docker compose up -d server
 ```
 
-`docker compose config` 会打印最终解析结果，是核对服务实际所见配置
-的最快方式。
+`docker compose config` 会打印最终解析结果，是核对服务实际所见配置的
+最快方式。prod compose 透传的完整变量清单见
+`docker-compose.prod.yml` 的 "Wizard-owned passthrough" 注释块；静态
+部署姿态（`HTTP_MODE=redirect`、日志格式、`ADMIN_LISTEN`、
+`TRUSTED_PROXY_RANGES`）保持显式写死。
+
+### DNS provider 凭据
 
 `ISSUER=acme` 时，启动要求 `ACME_EMAIL`、合法的 `DNS_PROVIDER`
-及其凭据（如 cloudflare 需要 `CLOUDFLARE_ZONE_ID` +
-`CLOUDFLARE_API_TOKEN`，exec 需要 `DNS_HOOK`）；有缺失时服务拒绝
-启动，并在一条错误里**一次性列出**全部缺失变量，而不是每次重启只报
-一个：
+及其凭据；有缺失时服务拒绝启动，并在一条错误里**一次性列出**全部缺失
+变量，而不是每次重启只报一个：
 
 ```text
-ERROR fatal err="ISSUER=acme is missing required configuration: ACME_EMAIL (ACME account contact); CLOUDFLARE_ZONE_ID (required with DNS_PROVIDER=cloudflare); see docs/acme.md for a worked example"
+ERROR fatal err="ISSUER=acme is missing required configuration: ACME_EMAIL (ACME account contact); CLOUDFLARE_ZONE_ID (required with DNS_PROVIDER=cloudflare); see docs/acme.md for a worked example
+or unset ISSUER (and the other ACME_*/DNS_* variables) and configure through the setup wizard at http://<host>:9090/setup after boot"
+```
+
+向导（`http://<host>:9090/setup`）会收集同样的信息，所以最简单的路径
+是在向导里填写。下面的 `.env` 方式只用于跳过向导。
+
+示例（一律用占位值——真实凭据绝不入库）：
+
+```sh
+# Cloudflare
+DNS_PROVIDER=cloudflare
+CLOUDFLARE_ZONE_ID=your-zone-id
+CLOUDFLARE_API_TOKEN=your-token
+
+# DNSPod / 腾讯云（DNSPod 令牌：console.dnspod.cn -> 账户 -> 管理
+# API 令牌；一个 "DNSPod Token" 包含 ID 和 Key 两部分）
+DNS_PROVIDER=dnspod
+DNSPOD_ID=your-token-id
+DNSPOD_KEY=your-token-key
 ```
 
 ---
