@@ -121,6 +121,20 @@ NAS 只能从**8443**进，而打印的链接与配对二维码都不带端口�
 一样手动补 `:8443`。（3）首次 `--remote` 会弹确认；非交互终端必须写
 `opencode pair --remote --yes`，缺了它命令会在打印链接之前直接退出。
 
+**`pair --remote` 报 "Timed out waiting for the remote tunnel"？**
+按序排查：（1）两处 `OPENTUNNEL_API`——配对用的 shell 与后台服务
+——必须指向**同一个**中继；用 `opencode service set env
+OPENTUNNEL_API …` 设置后必须 `opencode service start`（`set` 会停服
+务），并在同一终端 `echo $env:OPENTUNNEL_API` 确认后再重新 pair。
+（2）服务器首次签发证书可能还没完成——**再跑一次** `pair
+--remote`，证书 ready 后秒连。（3）机器 IPv6 不通时给服务配代理
+（`opencode service set env HTTPS_PROXY …` 加 `NO_PROXY
+localhost,127.0.0.1`，再 `service start`）。（4）加 `--print-logs
+--log-level debug` 运行并查 `opencode.log`（`role=server`）：
+`TunnelNotFoundError` 每约 30 秒一次，说明持久化的身份属于另一个
+中继——见[切换中继](using.zh-CN.md#切换中继)与完整
+[排障清单](using.zh-CN.md#排障timed-out-waiting-for-the-remote-tunnel)。
+
 ## 部署后运维
 
 **怎么升级到新版本？**

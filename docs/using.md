@@ -259,15 +259,100 @@ OPENTUNNEL_API=https://tunnel.example.com opencode pair --remote
   printed pairing link by hand** — the same rule as route URLs, see
   [Non-standard ports](#non-standard-ports-nas-deployments).
 - One device keeps a single tunnel, and it is bound to the relay that
-  created it. To switch relays, delete the old tunnel first with the
-  OpenTunnel CLI (`opentunnel delete --yes`, with `OPENTUNNEL_API`
-  pointing at the old relay — unset means `opentunnel.xyz`), then run
-  `pair --remote` again.
+  created it. To switch relays, clear the old identity first — see
+  [Moving to another relay](#moving-to-another-relay).
 - Turn remote access off with `opencode service set remote false`.
 
 Finally, when your OpenCode server sits behind a reverse proxy or is
 reachable at some other public HTTP(S) address, pass `--url <url>` to
 `opencode pair` and the printed pairing link uses that address instead.
+
+### Moving to another relay
+
+The client identity `opencode pair --remote` creates and persists (in
+`~/.local/share/opentunnel/default/` — same shape on Windows)
+does **not** record which relay it belongs to. Point a new `pair
+--remote` at a different relay with that old identity and it asks the
+new relay about a tunnel that does not exist there:
+`TunnelNotFoundError` retried every 30 s by the background server
+(visible in `opencode.log`, `role=server`, as
+"remote access tunnel unavailable; retrying …"), until the shell gives
+up with `Error: Timed out waiting for the remote tunnel`. So when you
+switch relays, clear the identity bound to the old one first:
+
+1. Official way: with `OPENTUNNEL_API` pointing at the **old** relay
+   (unset means the public relay), run
+   `opentunnel delete --yes` — it removes the tunnel and
+   clears the local identity.
+2. No CLI on this machine (Windows without one installed): rename the
+   `~/.local/share/opentunnel/default` directory — e.g. to
+   `default.old-<relay>` — as a reversible backup. Delete it later once
+   nothing needs it.
+3. Point **both** places at the new relay: `opencode service set env
+   OPENTUNNEL_API https://new-relay.example.com:8443`, then `opencode
+   service start` (`set` stops the service; without `start` the change
+   never takes effect), and run the pair command in the **same
+   terminal** with the same `OPENTUNNEL_API` prefix.
+4. Run `opencode pair --remote` again.
+
+The tunnel left behind on the old relay is harmless: with nothing
+connecting to it the device simply shows offline there, and its
+certificate expires on its own.
+
+### Switching back to the official relay
+
+The same three steps in reverse — "delete the old tunnel (optional) →
+align the two `OPENTUNNEL_API` places → pair again" — work in both
+directions, to your own server or back to the official `opentunnel.xyz`:
+
+1. Delete the tunnel on your own relay:
+   `opentunnel delete --yes` with `OPENTUNNEL_API` pointing at
+   your server (say, `https://tunnel.example.com:8443`). No CLI
+   installed? Skip this — the tunnel left on your own server is
+   harmless (offline with no client connected; its certificate dies
+   after 90 days on its own).
+2. Clear the service override:
+   `opencode service set env OPENTUNNEL_API ""` (an empty value falls
+   back to the official relay), then `opencode service start`.
+3. In a **fresh terminal** (make sure no `OPENTUNNEL_API` residue is
+   left in the shell: `Remove-Item Env:OPENTUNNEL_API` in PowerShell),
+   run `opencode pair --remote --yes` — the tunnel is back on
+   `opentunnel.xyz`.
+
+If it reports "Tunnel not found", the local identity is still stuck on
+the old relay: `opencode service set remote false`, rename the
+`~/.local/share/opentunnel/default` directory as a backup,
+then run pair again for a brand-new tunnel. The `--url` override and
+the NAS `:8443` notes above apply here exactly as elsewhere.
+
+### Troubleshooting: Timed out waiting for the remote tunnel
+
+In the order that matters:
+
+1. **Are the two `OPENTUNNEL_API` values the same relay?** Pairing
+   creates the tunnel from your shell; the background server connects
+   to it. If they point at different relays the tunnel is built on one
+   and searched on the other — with zero reaction in the target
+   server's logs. Fix: `opencode service set env OPENTUNNEL_API …`,
+   `opencode service start` (`set` stops the service — `start` is not
+   optional), and verify with `echo $env:OPENTUNNEL_API` (PowerShell)
+   in the **same terminal** before running `pair --remote` again.
+2. **First-time certificate issuance can outlast pair's patience.**
+   Issuance continues in the background on the server — just run
+   `opencode pair --remote` **again**: with the identity already
+   persisted and the certificate ready, the second run connects
+   instantly.
+3. **The machine has no working IPv6:** give the background server a
+   proxy — `opencode service set env HTTPS_PROXY
+   http://127.0.0.1:7897` plus `opencode service set env NO_PROXY
+   localhost,127.0.0.1`, then `opencode service start` (this is the
+   remedy the error message itself suggests).
+4. **Look at the evidence:** run with `--print-logs --log-level
+   debug`, and check `opencode.log` (`role=server` entries). A line
+   like "remote access tunnel unavailable; retrying …
+   TunnelNotFoundError" repeating every ~30 s means the identity and
+   the relay disagree — go back to
+   [Moving to another relay](#moving-to-another-relay).
 
 ## Non-standard ports (NAS deployments)
 

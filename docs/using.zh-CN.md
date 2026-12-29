@@ -229,15 +229,81 @@ OPENTUNNEL_API=https://tunnel.example.com opencode pair --remote
   流量端到端加密；连接需要服务端密码"）。非交互终端必须加 `--yes`。
 - **NAS 等非标端口部署：打印的配对链接要手动补 `:8443`**——与路由
   URL 同一规则，见[非标端口（NAS 部署）](#非标端口nas-部署)。
-- 一台设备只保留一条隧道，且绑定在创建它的中继上。换中继：先用
-  OpenTunnel CLI 删旧隧道（`opentunnel delete --yes`，`OPENTUNNEL_API`
-  指向旧中继——不设即 `opentunnel.xyz`），再重新
-  `pair --remote`。
+- 一台设备只保留一条隧道，且绑定在创建它的中继上。换中继前先清理
+  旧身份——见[切换中继](#切换中继)。
 - 关闭远程访问：`opencode service set remote false`。
 
 最后，如果你的 OpenCode server 挂在反向代理后面、或可以通过其他
 公网 HTTP(S) 地址访问，`opencode pair --url <url>` 会让打印的配对
 链接改用该地址。
+
+### 切换中继
+
+`opencode pair --remote` 创建并持久化的客户端身份（位于
+`~/.local/share/opentunnel/default/`——Windows 路径同构）**不
+记录它属于哪个中继**。带着这份旧身份对另一个中继跑 `pair --remote`
+，它会在新中继上查询一条不存在的隧道：后台服务每 30 秒重试一次
+`TunnelNotFoundError`（`opencode.log` 里 `role=server` 的特征日志：
+"remote access tunnel unavailable; retrying …"），直到 shell 侧报
+`Error: Timed out waiting for the remote tunnel`。所以换中继前，先
+清掉绑定旧中继的身份：
+
+1. 官方方式：`OPENTUNNEL_API` 指向**旧**中继（不设即公共中继），跑
+   `opentunnel delete --yes`——删除隧道并清理本地身份。
+2. 本机没有 CLI 时（Windows 未装）：把
+   `~/.local/share/opentunnel/default` 目录改名备份——例如
+   `default.old-<中继名>`——可随时改回来回滚。确认不再需要后再删。
+3. **两处**都指向新中继：`opencode service set env OPENTUNNEL_API
+   https://new-relay.example.com:8443`，然后 `opencode service
+   start`（`set` 会停服务；不 `start` 改动不生效），并在**同一个
+   终端**里带同样的 `OPENTUNNEL_API` 前缀跑 pair 命令。
+4. 重新 `opencode pair --remote`。
+
+留在旧中继上的隧道无害：没有东西连接它，设备在旧中继侧只是显示
+offline，证书到期自动消失。
+
+### 切回官方中继
+
+同样的三步反着做——「删旧隧道（可选）→ 对齐两处 `OPENTUNNEL_API`
+→ 重新 pair」——双向通用，无论切到自建还是切回官方 `opentunnel.xyz`：
+
+1. 删掉自建中继上的隧道：`OPENTUNNEL_API` 指向你的服务器（例如
+   `https://tunnel.example.com:8443`）跑 `opentunnel delete --yes`。
+   没装 CLI？跳过——留在自建服务器上的隧道无害（无客户端连接即
+   offline，证书 90 天过期自动消失）。
+2. 清掉服务 env 覆盖：`opencode service set env OPENTUNNEL_API ""`
+   （空值 = 回落官方中继），然后 `opencode service start`。
+3. **全新终端**（确保 shell 无 `OPENTUNNEL_API` 残留：PowerShell 用
+   `Remove-Item Env:OPENTUNNEL_API`），跑 `opencode pair --remote
+   --yes`——隧道恢复建在 `opentunnel.xyz`。
+
+若报 "Tunnel not found"，说明本地身份仍粘在旧中继上：
+`opencode service set remote false`，把
+`~/.local/share/opentunnel/default` 目录改名备份，再跑一次
+pair 全新建隧道。上文 `--url` 覆盖与 NAS `:8443` 注意事项在这里同
+样适用。
+
+### 排障：Timed out waiting for the remote tunnel
+
+按重要性排序：
+
+1. **两处 `OPENTUNNEL_API` 指的是同一个中继吗？** 配对从你的 shell
+   建隧道，后台服务连接它。两处指向不同中继时，隧道建在一边、服
+   务在另一边找——目标服务器日志零反应。修法：`opencode service
+   set env OPENTUNNEL_API …`、`opencode service start`（`set` 会停
+   服务——`start` 不是可选的），并在**同一个终端**用 `echo
+   $env:OPENTUNNEL_API`（PowerShell）确认非空后再跑 `pair --remote`。
+2. **首次证书签发可能超过 pair 的耐心。** 签发在服务端后台继续完
+   成——**再跑一次** `opencode pair --remote` 即可：身份已持久化、
+   证书已 ready，第二次秒连。
+3. **机器 IPv6 不通：** 给后台服务配代理——`opencode service set
+   env HTTPS_PROXY http://127.0.0.1:7897`，再加 `opencode service
+   set env NO_PROXY localhost,127.0.0.1`，然后 `opencode service
+   start`（错误信息自带的官方建议）。
+4. **看证据：** 加 `--print-logs --log-level debug` 运行，并查
+   `opencode.log`（`role=server` 条目）。类似"remote access tunnel
+   unavailable; retrying … TunnelNotFoundError"的日志每约 30 秒一
+   次，说明身份与中继不匹配——回到[切换中继](#切换中继)。
 
 ## 非标端口（NAS 部署）
 

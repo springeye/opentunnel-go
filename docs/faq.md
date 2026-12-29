@@ -142,6 +142,23 @@ run asks for confirmation; in a non-interactive terminal it must be
 `opencode pair --remote --yes`, and without it the command exits before
 printing any link.
 
+**`pair --remote` says "Timed out waiting for the remote tunnel".**
+Check in order: (1) the two `OPENTUNNEL_API` values — the pairing
+shell and the background service — must point at the **same** relay;
+set it with `opencode service set env OPENTUNNEL_API …`, then run
+`opencode service start` (`set` stops the service), and verify in the
+same terminal with `echo $env:OPENTUNNEL_API` before pairing again.
+(2) If this was the first issuance on the server, the certificate may
+still be issuing — run `pair --remote` again; it connects instantly
+once the certificate is ready. (3) On a machine without working IPv6,
+give the service a proxy (`opencode service set env HTTPS_PROXY …`
+plus `NO_PROXY localhost,127.0.0.1`, then `service start`). (4) Run
+with `--print-logs --log-level debug` and check `opencode.log`
+(`role=server`): `TunnelNotFoundError` repeating every ~30 s means the
+persisted identity belongs to another relay — see [Moving to another
+relay](using.md#moving-to-another-relay) and the full [troubleshooting
+checklist](using.md#troubleshooting-timed-out-waiting-for-the-remote-tunnel).
+
 ## Day-to-day operation
 
 **How do I upgrade to a new version?**
