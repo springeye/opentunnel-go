@@ -115,6 +115,12 @@ The most common cause is the URL missing the `:8443` suffix: the CLI
 prints route URLs without a port, so append `:8443` by hand before
 opening or sharing them — see
 [Non-standard ports](using.md#non-standard-ports-nas-deployments).
+For pairing links specifically there is a cleaner fix: once the
+tunnel is online, `opencode pair --url
+https://<route>.<id>.<domain>:8443` prints a fresh pairing link that
+already carries the port, with a scannable QR code — see [the Tip on
+fresh ported pairing
+links](using.md#tip-fresh-ported-pairing-links).
 If the hostname does not resolve, check the wildcard DNS record; if
 nothing answers even with the port, check the router forward (WAN
 8443 → NAS 8443) — see

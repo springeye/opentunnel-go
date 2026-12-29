@@ -257,7 +257,11 @@ OPENTUNNEL_API=https://tunnel.example.com opencode pair --remote
   terminals must pass `--yes`.
 - **NAS deployments with non-standard ports: append `:8443` to the
   printed pairing link by hand** — the same rule as route URLs, see
-  [Non-standard ports](#non-standard-ports-nas-deployments).
+  [Non-standard ports](#non-standard-ports-nas-deployments). Or skip
+  the hand-editing: once the tunnel is online, `pair --url` prints a
+  fresh link that already carries the port, with a QR code that scans
+  — see [the Tip on fresh ported pairing
+  links](#tip-fresh-ported-pairing-links).
 - One device keeps a single tunnel, and it is bound to the relay that
   created it. To switch relays, clear the old identity first — see
   [Moving to another relay](#moving-to-another-relay).
@@ -391,6 +395,24 @@ clients.
   port it does not match the `:8443` the visitor actually dialed
   (background in
   [the deployment reference](deploy-reference.md#proxy-protocol-on-the-ingress)).
+
+### Tip: fresh ported pairing links
+
+Hand-appending `:8443` to every printed link works, but for pairing
+links there is a cleaner way — verified on a real NAS deployment with
+the `opencode` CLI:
+
+1. Finish configuration and the first pairing with
+   `opencode pair --remote --yes`; the tunnel comes online. (If
+   first-time certificate issuance outlasts pair's patience, issuance
+   continues in the background on the server — just run the command
+   again.)
+2. With the tunnel online, run
+   `opencode pair --url https://<route>.<id>.<domain>:8443` — the
+   full tunnel base address **with** the port. It reuses the online
+   tunnel and prints a **fresh one-time pairing link that carries the
+   port**, together with a scannable QR code encoding that same
+   ported address — so scanning the QR code to pair works after all.
 
 ## See also
 
