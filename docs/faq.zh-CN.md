@@ -104,6 +104,16 @@ ACME 下不需要 `--ca-cert`。
 （WAN 8443 → NAS 8443）——见
 [端口转发](deploy-reference.zh-CN.md#路由器端口转发要不要做nas)。
 
+**`pair --remote` 配对链接打不开？**
+`opencode pair --remote` 是 OpenCode 远程配对路径——见
+[配对 OpenCode Web UI 与 app](using.zh-CN.md#配对-opencode-web-ui-与-appopencode-pair)。
+按顺序排查：（1）用自建中继时 `OPENTUNNEL_API` 必须在**两处**都设——
+`opencode service set env OPENTUNNEL_API …`（后台 server）*和*命令前缀
+（`OPENTUNNEL_API=… opencode pair --remote`，配对用的 shell）；漏设
+一处是最常见原因。（2）NAS 部署下打印的链接不带端口——与路由 URL
+一样手动补 `:8443`。（3）首次 `--remote` 会弹确认；非交互终端必须写
+`opencode pair --remote --yes`，缺了它命令会在打印链接之前直接退出。
+
 ## 部署后运维
 
 **怎么升级到新版本？**

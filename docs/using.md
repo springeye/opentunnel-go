@@ -214,6 +214,61 @@ colleague, or your own phone. Ask the agent to:
 > debug endpoints the dev server exposes. Prefer random route names,
 > keep the session short, and always `route remove` when finished.
 
+## Pair the OpenCode web UI and app (`opencode pair`)
+
+The previous section exposes **a port** for someone to look at. Pairing
+exposes **the OpenCode agent itself**: `opencode pair` prints a one-time
+link (single use, expires after 5 minutes) that connects a browser or
+the OpenCode app to the OpenCode server running on your machine.
+Opening the link logs the browser in with a session cookie and loads
+the web UI; the app pairs by scanning a QR code or pasting the link
+into its server address field. Paired sessions stay logged in until you
+change the server password (the cookie itself expires after 400 days).
+
+**Local pairing.** The server listens on localhost only — port
+**28894** on Windows (49374 on macOS, Linux and WSL); `opencode service
+status` prints the current address. Behind SSH, forward the port with
+`ssh -L` and open the printed link locally:
+
+```bash
+opencode pair
+```
+
+For local use the server is tuned with
+`opencode service set hostname/port/password/cors`, and `opencode serve`
+runs a standalone foreground server if you prefer not to use the
+session-managed one.
+
+**Remote pairing through your own server.** `opencode pair --remote`
+pairs via the remote address, so you can reach your agent from
+anywhere. By default it goes through the public relay `opentunnel.xyz`;
+to use your own OpenTunnel server, set `OPENTUNNEL_API` in **two
+places** — pairing creates the tunnel from your shell, and the
+background server connects to it:
+
+```bash
+opencode service set env OPENTUNNEL_API https://tunnel.example.com
+OPENTUNNEL_API=https://tunnel.example.com opencode pair --remote
+```
+
+- The first `--remote` run asks for confirmation ("your OpenCode
+  server will be exposed to the public internet; traffic is end-to-end
+  encrypted; connecting requires the server password"). Non-interactive
+  terminals must pass `--yes`.
+- **NAS deployments with non-standard ports: append `:8443` to the
+  printed pairing link by hand** — the same rule as route URLs, see
+  [Non-standard ports](#non-standard-ports-nas-deployments).
+- One device keeps a single tunnel, and it is bound to the relay that
+  created it. To switch relays, delete the old tunnel first with the
+  OpenTunnel CLI (`opentunnel delete --yes`, with `OPENTUNNEL_API`
+  pointing at the old relay — unset means `opentunnel.xyz`), then run
+  `pair --remote` again.
+- Turn remote access off with `opencode service set remote false`.
+
+Finally, when your OpenCode server sits behind a reverse proxy or is
+reachable at some other public HTTP(S) address, pass `--url <url>` to
+`opencode pair` and the printed pairing link uses that address instead.
+
 ## Non-standard ports (NAS deployments)
 
 On a NAS, ports 80 and 443 are usually taken by the vendor's own

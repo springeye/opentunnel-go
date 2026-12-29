@@ -194,6 +194,51 @@ agent 执行：
 使用它——包括各类框架的 HMR websocket 和 dev server 暴露的调试
 端点。优先用随机路由名，控制会话时长，结束后务必 `route remove`。
 
+## 配对 OpenCode Web UI 与 app（`opencode pair`）
+
+上一节暴露的是**一个端口**，给别人看结果；配对暴露的是 **OpenCode
+agent 本身**：`opencode pair` 打印一条一次性链接（单次有效，5 分钟
+过期），把浏览器或 OpenCode app 连接到你机器上运行的 OpenCode
+server。浏览器打开链接即以会话 Cookie 登录并加载 Web UI；app 通过
+扫二维码、或把链接粘贴到 server 地址栏完成配对。配对会话保持登录，
+直到你修改服务端密码（Cookie 本身 400 天过期）。
+
+**本地配对。** server 默认只监听 localhost——Windows 默认端口
+**28894**（macOS、Linux 与 WSL 为 49374）；`opencode service status`
+打印当前地址。走 SSH 时先用 `ssh -L` 转发端口，再在本地打开打印的
+链接：
+
+```bash
+opencode pair
+```
+
+本地使用时通过 `opencode service set hostname/port/password/cors` 调整
+server；不想用会话托管的服务时，`opencode serve` 可以独立前台运行。
+
+**经自建服务器远程配对。** `opencode pair --remote` 走远程地址配对，
+可以从任意地点连接你的 agent。默认走公共中继 `opentunnel.xyz`；要
+用自己的 OpenTunnel 服务器，必须在**两处**设置 `OPENTUNNEL_API`——
+配对时从你的 shell 建隧道，后台 server 也要连接它：
+
+```bash
+opencode service set env OPENTUNNEL_API https://tunnel.example.com
+OPENTUNNEL_API=https://tunnel.example.com opencode pair --remote
+```
+
+- 首次 `--remote` 会弹确认（"将把你的 OpenCode server 暴露到公网；
+  流量端到端加密；连接需要服务端密码"）。非交互终端必须加 `--yes`。
+- **NAS 等非标端口部署：打印的配对链接要手动补 `:8443`**——与路由
+  URL 同一规则，见[非标端口（NAS 部署）](#非标端口nas-部署)。
+- 一台设备只保留一条隧道，且绑定在创建它的中继上。换中继：先用
+  OpenTunnel CLI 删旧隧道（`opentunnel delete --yes`，`OPENTUNNEL_API`
+  指向旧中继——不设即 `opentunnel.xyz`），再重新
+  `pair --remote`。
+- 关闭远程访问：`opencode service set remote false`。
+
+最后，如果你的 OpenCode server 挂在反向代理后面、或可以通过其他
+公网 HTTP(S) 地址访问，`opencode pair --url <url>` 会让打印的配对
+链接改用该地址。
+
 ## 非标端口（NAS 部署）
 
 在 NAS 上，80 和 443 通常被厂商自己的面板占用，所以服务器按默认

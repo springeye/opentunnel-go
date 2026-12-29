@@ -120,6 +120,19 @@ nothing answers even with the port, check the router forward (WAN
 8443 → NAS 8443) — see
 [port forwarding](deploy-reference.md#router-port-forwarding-do-you-need-it-nas).
 
+**The `pair --remote` pairing link does not open.**
+`opencode pair --remote` is the OpenCode remote-pairing path — see
+[Pair the OpenCode web UI and app](using.md#pair-the-opencode-web-ui-and-app-opencode-pair).
+Check, in order: (1) `OPENTUNNEL_API` must be set in **both** places
+when you use your own relay — `opencode service set env OPENTUNNEL_API
+…` (the background server) *and* as a command prefix (`OPENTUNNEL_API=…
+opencode pair --remote`, the pairing shell); a missing one is the most
+common cause. (2) On a NAS deployment the printed link has no port —
+append `:8443` by hand, same as route URLs. (3) The first `--remote`
+run asks for confirmation; in a non-interactive terminal it must be
+`opencode pair --remote --yes`, and without it the command exits before
+printing any link.
+
 ## Day-to-day operation
 
 **How do I upgrade to a new version?**
