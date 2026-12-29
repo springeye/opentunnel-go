@@ -52,6 +52,30 @@ Client-side details — including the `:8443` the printed route URL
 omits — are in
 [Using your server → Non-standard ports](using.md#non-standard-ports-nas-deployments).
 
+## Why links need `:8443`
+
+On residential broadband, ISPs commonly block inbound ports 80/443/8080
+— a NAS at home can never receive traffic on 443. That is why the
+server's default shape is the correct permanent one for a NAS: **8443**
+(relay + API) and **9090** (admin console, LAN only). Three practical
+consequences follow:
+
+- **The port is not optional.** Every URL you share must carry
+  `:8443` — the CLI prints route and pairing links without a port, so
+  append it by hand every time.
+- **The pairing QR code does not work.** It encodes the port-less URL,
+  which dead-ends on 443. Enter the full address with `:8443` by hand
+  into the app instead of scanning.
+- **The port-less URL cannot be fixed** unless you move the relay to a
+  host where 443 is open (a VPS, or SNI passthrough on a router that
+  supports it). On the NAS itself, there is nothing to configure.
+
+**Router forward is what makes this work:** one rule, WAN `8443` → NAS
+`8443` (see [Before you start](#before-you-start)). Verify from the
+outside on your phone with Wi-Fi off: open
+`https://<route>.<id>.tunnel.example.com:8443/` — if it loads over
+mobile data, the outside world can reach you.
+
 ## If 443 is already taken on the NAS
 
 Two ways out, one line each — details in the [reference

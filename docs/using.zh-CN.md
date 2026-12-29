@@ -243,7 +243,10 @@ OPENTUNNEL_API=https://tunnel.example.com opencode pair --remote
 
 在 NAS 上，80 和 443 通常被厂商自己的面板占用，所以服务器按默认
 的非标端口运行：**8443**（TLS 中继与 API 同端口）和 **9090**（管理
-台）。服务器端的 NAS 部署见 [NAS 部署](deploy-nas.zh-CN.md)；本节
+台）。注意这不只是顺手的选择：运营商普遍封锁家宽入站 80/443/8080，
+所以在家宽 NAS 上 8443 是**永久**形态，不是临时变通。同理，配对
+二维码（编码的是不带端口的链接）在那种环境下必然扫不了——把带
+`:8443` 的完整地址手动输进 app。服务器端的 NAS 部署见 [NAS 部署](deploy-nas.zh-CN.md)；本节
 只讲客户端侧的变化。
 
 - **`OPENTUNNEL_API` 必须带端口。** prod compose（单端口模式）用

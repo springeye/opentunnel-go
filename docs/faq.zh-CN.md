@@ -104,6 +104,13 @@ ACME 下不需要 `--ca-cert`。
 （WAN 8443 → NAS 8443）——见
 [端口转发](deploy-reference.zh-CN.md#路由器端口转发要不要做nas)。
 
+**配对二维码扫不了 / 链接不带端口打不开？**
+家宽下这是常态，不是故障：运营商普遍封锁入站 80/443/8080，你的
+NAS 只能从**8443**进，而打印的链接与配对二维码都不带端口。放弃扫
+码，改这么做：给打印的链接补上 `:8443`，把完整地址手动输进 app。
+背景——为什么 8443 在 NAS 上是永久形态、如何验证外网可达——见
+[为什么链接需要 :8443](deploy-nas.zh-CN.md#为什么链接需要-8443)。
+
 **`pair --remote` 配对链接打不开？**
 `opencode pair --remote` 是 OpenCode 远程配对路径——见
 [配对 OpenCode Web UI 与 app](using.zh-CN.md#配对-opencode-web-ui-与-appopencode-pair)。

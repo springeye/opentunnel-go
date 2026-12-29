@@ -91,7 +91,10 @@ curl --resolve '<route>.<id>.localhost:8443:127.0.0.1' \
 本文档亦有网站版本：<https://springeye.github.io/opentunnel-go/>
 
 VPS/NAS 生产部署只需三条命令和一个浏览器向导——见
-[选择你的部署路径](docs/deploy.zh-CN.md)。
+[选择你的部署路径](docs/deploy.zh-CN.md)。家宽 NAS 上注意：运营商
+普遍封锁入站 80/443/8080，所以服务器**永久**跑在 **8443**，分享出
+去的每个 URL 都必须带 `:8443`——
+[为什么链接需要 :8443](docs/deploy-nas.zh-CN.md#为什么链接需要-8443)。
 
 | 文档 | 内容 |
 | --- | --- |

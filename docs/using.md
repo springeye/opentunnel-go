@@ -274,7 +274,12 @@ reachable at some other public HTTP(S) address, pass `--url <url>` to
 On a NAS, ports 80 and 443 are usually taken by the vendor's own
 panel, so the server runs on the default non-standard ports: **8443**
 (the TLS relay and the API share it) and **9090** (the admin console).
-Deploying the server on a NAS is covered in
+Note this is not only a convenience choice: residential ISPs commonly
+block inbound 80/443/8080, so on a home broadband NAS port 8443 is a
+**permanent** arrangement, not a temporary workaround. For the same
+reason the pairing QR code (which encodes a port-less URL) cannot work
+there — enter the full `:8443` address by hand. Deploying the server
+on a NAS is covered in
 [NAS deployment](deploy-nas.md); this section is what changes for
 clients.
 

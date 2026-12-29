@@ -120,6 +120,15 @@ nothing answers even with the port, check the router forward (WAN
 8443 → NAS 8443) — see
 [port forwarding](deploy-reference.md#router-port-forwarding-do-you-need-it-nas).
 
+**The pairing QR code does not scan / the link has no port.**
+On home broadband this is expected, not a bug: ISPs commonly block
+inbound 80/443/8080, so your NAS can only be reached on **8443**, and
+printed links and pairing QR codes carry no port. Do this instead of
+scanning: append `:8443` to the printed link and enter the full
+address into the app by hand. The background — why 8443 is permanent
+on a NAS and how to verify outside reachability — is in
+[Why links need `:8443`](deploy-nas.md#why-links-need-8443).
+
 **The `pair --remote` pairing link does not open.**
 `opencode pair --remote` is the OpenCode remote-pairing path — see
 [Pair the OpenCode web UI and app](using.md#pair-the-opencode-web-ui-and-app-opencode-pair).

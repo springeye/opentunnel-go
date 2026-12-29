@@ -103,7 +103,10 @@ This documentation is also available as a website:
 
 For VPS/NAS production deployment, three commands and a browser
 wizard are all you need — see [Choose your deployment
-path](docs/deploy.md).
+path](docs/deploy.md). On a home broadband NAS, note that ISPs
+commonly block inbound 80/443/8080, so the server runs on **8443**
+permanently and every shared URL must carry `:8443` —
+[why links need `:8443`](docs/deploy-nas.md#why-links-need-8443).
 
 | Document | Contents |
 | --- | --- |
