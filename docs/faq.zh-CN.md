@@ -69,6 +69,26 @@ DNSPOD_KEY=your-token-key
 `ISSUER=acme` 加真实域名——见
 [docs/acme.zh-CN.md](acme.zh-CN.md)。
 
+**客户端提示无法解析隧道主机名？**
+隧道访客主机名（`<route>.<id>.tunnel.example.com`）只被**通配符**
+DNS 记录（`*` → 服务器 IP）覆盖——仅域名本身的 A 记录不够。通配符
+天然多级：`*.tunnel.example.com` 同时覆盖 `<id>.tunnel.example.com`
+与两级访客域名（RFC 4592 最近封闭节点合成语义；
+[Cloudflare 通配符文档](https://developers.cloudflare.com/dns/manage-dns-records/reference/wildcard-dns-records/)
+同样写明——"Wildcards are multi-level by default"）。先确认 DNS 服
+务商处添加了通配符记录，然后解析一个两级名字验证：
+`nslookup test.<id>.tunnel.example.com`（或
+`dig +short test.<id>.tunnel.example.com`）必须返回服务器 IP。返回
+不了，要么通配符记录缺失，要么尚未生效（等 TTL 过期，或回 DNS 面
+板复查）。另外两件事也会破坏解析：给某个具体子域手工加过记录会把
+该名字移出通配符覆盖（精确记录优先——不要在隧道域名下加杂散记录）；
+在 Cloudflare 上隧道记录必须保持 **DNS only（灰云）**——橙云代理
+的免费边缘证书只覆盖一级通配，两级名字在边缘 TLS 握手就失败，且
+代理终结 TLS 会破坏盲 TLS 模型。最后用浏览器实际访问一次隧道
+URL，确认出现的是该隧道自己的（Let's Encrypt）证书。完整记录表
+见 [DNS 记录](deploy-vps.zh-CN.md#dns-记录)与
+[域名的 DNS 记录](deploy-reference.zh-CN.md#域名的-dns-记录)。
+
 **CLI 连不上服务器？**
 `OPENTUNNEL_API` 要与路径匹配：直连是
 `https://tunnel.example.com:8443`（带端口）；SNI 透传是

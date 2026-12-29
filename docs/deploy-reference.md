@@ -255,6 +255,64 @@ connection. To learn real visitor IPs at the HTTP API, use the
 PROXY protocol exists out of the box: the client's per-route
 `proxy_protocol` option emits the header toward your application.
 
+## DNS records for the domain
+
+Whatever the deployment shape, the domain needs **two** DNS records
+at your provider. With `OPENTUNNEL_DOMAIN=tunnel.example.com`:
+
+| Host record | Type | Value | Purpose |
+| --- | --- | --- | --- |
+| `tunnel` (the domain itself) | A (plus AAAA if you have IPv6) | the server's public IP | API over TLS (the SNI domain's certificate), the bridge WebSocket, and the domain entered in the setup wizard |
+| `*` (i.e. `*.tunnel.example.com`) | A (same, optional AAAA) | the same server IP | Covers all tunnel hostnames: `<id>.tunnel.example.com` and `<route>.<id>.tunnel.example.com` — see the multi-level note below |
+
+- **The wildcard record is essential** — without it the client can
+  create tunnels but no visitor can resolve any of their hostnames.
+- **Wildcards are multi-level.** `*.tunnel.example.com` covers both
+  `<id>.tunnel.example.com` and `<route>.<id>.tunnel.example.com` —
+  any depth below the label. This follows from RFC 4592's
+  closest-encloser synthesis semantics, and Cloudflare documents the
+  same behavior ("Wildcards are multi-level by default", see their
+  [wildcard DNS records
+  reference](https://developers.cloudflare.com/dns/manage-dns-records/reference/wildcard-dns-records/)).
+- Three boundaries worth knowing:
+  - **Exact records win.** A manually added record for one specific
+    subdomain takes that name — and everything below it — out of
+    wildcard coverage. Do not add stray records under the tunnel
+    domain.
+  - **`*` must be the leftmost label.** The host record is `*` (or
+    `*.tunnels` in the subdomain scheme below); something like
+    `sub.*.domain` is treated as a literal string, not a wildcard.
+  - **TLS certificates need no extra work.** Each tunnel's
+    certificate already carries `<id>.domain` and `*.<id>.domain` in
+    its SAN, so exactly one wildcard level is needed at the routing
+    layer — the two-level visitor names are covered by the inner
+    wildcard, not by DNS.
+- Subdomain scheme: `tunnels.mydomain.com` works too — host records
+  `tunnels` and `*.tunnels`, and `tunnels.mydomain.com` in the wizard.
+- Verify by resolving a **two-level** name after deployment:
+  `nslookup test.<id>.tunnel.example.com` (or
+  `dig +short test.<id>.tunnel.example.com`) must return the server
+  IP. Then open a tunnel URL in a browser once and confirm it shows
+  the tunnel's own (Let's Encrypt) certificate.
+- The `_acme-challenge.*` TXT records for DNS-01 are **managed
+  automatically** — the server creates and deletes them via the DNS
+  provider API, which is why credentials are needed at all.
+- Keep the TTL short (e.g. 300 s) while debugging.
+- **On Cloudflare, keep the tunnel domain records DNS-only (grey
+  cloud).** With the orange-cloud proxy on, the free Universal edge
+  certificate covers only one wildcard level
+  (`*.tunnel.example.com`), so two-level names
+  (`route.<id>.tunnel.example.com`) fail the TLS handshake at the
+  edge unless you buy Advanced Certificate Manager — and the proxied
+  HTTP layer terminates TLS in front of the server, which destroys
+  the blind-TLS model (the client terminates TLS locally; that is the
+  core of this protocol). Orange-cloud proxying is only an option for
+  the admin console/API separately, with the certificate depth solved
+  yourself. The two modes and `TRUSTED_PROXY_RANGES` are covered in
+  [Cloudflare in front](#cloudflare-in-front).
+- Optional: an `admin` record plus a TLS-terminating reverse proxy in
+  front of the console on :9090 — not required for the tunnel itself.
+
 ## DNS provider credentials
 
 `DNS_PROVIDER` picks the provider; its credentials come from the

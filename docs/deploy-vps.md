@@ -10,10 +10,76 @@ a VPS with a public IP. Production instance: domain
 
 | # | Prerequisite | Required? | Notes |
 | --- | --- | --- | --- |
-| 1 | A domain you control, with a DNS A record pointing at the server | **Required** for real certificates | ACME needs a public domain |
-| 2 | DNS provider API credentials | **Required** for `ISSUER=acme` | Used for the ACME DNS-01 challenge; enter them in the setup wizard at step 3 — no `.env` needed (`.env` is the advanced skip-the-wizard path, see the [reference manual](deploy-reference.md)) |
-| 3 | Inbound TCP **8443** allowed in the firewall/security group | **Required** | **80/443 are NOT needed.** Change it with `TLS_LISTEN` to any free port |
-| 4 | Docker + Docker Compose | **Required** | The only software prerequisite |
+| 1 | A domain you control, with an A record pointing at the server | **Required** for real certificates | ACME needs a public domain; see [DNS records](#dns-records) below |
+| 2 | A **wildcard** A record (`*`) pointing at the same server | **Required** | Covers every tunnel hostname — without it visitors cannot resolve `<id>.tunnel.example.com`; see [DNS records](#dns-records) below |
+| 3 | DNS provider API credentials | **Required** for `ISSUER=acme` | Used for the ACME DNS-01 challenge; enter them in the setup wizard at step 3 — no `.env` needed (`.env` is the advanced skip-the-wizard path, see the [reference manual](deploy-reference.md)) |
+| 4 | Inbound TCP **8443** allowed in the firewall/security group | **Required** | **80/443 are NOT needed.** Change it with `TLS_LISTEN` to any free port |
+| 5 | Docker + Docker Compose | **Required** | The only software prerequisite |
+
+## DNS records
+
+With `OPENTUNNEL_DOMAIN=tunnel.example.com`, add these records at your
+DNS provider:
+
+| Host record | Type | Value | Purpose |
+| --- | --- | --- | --- |
+| `tunnel` (the domain itself) | A (plus AAAA if you have IPv6) | the server's public IP | API over TLS (the SNI domain's certificate), the bridge WebSocket, and the domain entered in the setup wizard |
+| `*` (i.e. `*.tunnel.example.com`) | A (same, optional AAAA) | the same server IP | Covers all tunnel hostnames: `<id>.tunnel.example.com` and `<route>.<id>.tunnel.example.com` — see the multi-level note below |
+
+Key points:
+
+- **The wildcard record is essential.** Without it, tunnel hostnames
+  do not resolve and visitors cannot reach any tunnel a client has
+  created — the domain A record alone is not enough.
+- **Wildcards are multi-level.** `*.tunnel.example.com` covers both
+  `<id>.tunnel.example.com` and `<route>.<id>.tunnel.example.com` —
+  any depth below the label. This follows from RFC 4592's
+  closest-encloser synthesis semantics, and Cloudflare documents the
+  same behavior ("Wildcards are multi-level by default", see their
+  [wildcard DNS records
+  reference](https://developers.cloudflare.com/dns/manage-dns-records/reference/wildcard-dns-records/)).
+- Three boundaries worth knowing:
+  - **Exact records win.** A manually added record for one specific
+    subdomain takes that name — and everything below it — out of
+    wildcard coverage. Do not add stray records under the tunnel
+    domain.
+  - **`*` must be the leftmost label.** The host record is `*` (or
+    `*.tunnels` in the subdomain scheme below); something like
+    `sub.*.domain` is treated as a literal string, not a wildcard.
+  - **TLS certificates need no extra work.** Each tunnel's
+    certificate already carries `<id>.domain` and `*.<id>.domain` in
+    its SAN, so exactly one wildcard level is needed at the routing
+    layer — the two-level visitor names are covered by the inner
+    wildcard, not by DNS.
+- Verify after deploying: resolve a **two-level** name, e.g.
+  `nslookup test.<id>.tunnel.example.com` (or
+  `dig +short test.<id>.tunnel.example.com`). It must return the
+  server IP — that proves the wildcard is in effect. Then open a
+  tunnel URL in a browser once and confirm it shows the tunnel's own
+  (Let's Encrypt) certificate.
+- A subdomain scheme is also supported: use `tunnels.mydomain.com` as
+  the domain, add host records `tunnels` and `*.tunnels`, and enter
+  `tunnels.mydomain.com` in the setup wizard.
+- Keep the TTL short (e.g. 300 s) while debugging; raise it once
+  stable.
+- The `_acme-challenge.*` TXT records need **no manual entry** — the
+  server creates and deletes them through the DNS provider API (that
+  is exactly why the wizard asks for credentials, see
+  [DNS provider credentials](deploy-reference.md#dns-provider-credentials)).
+- **On Cloudflare, keep the tunnel domain records DNS-only (grey
+  cloud).** With the orange-cloud proxy on, the free Universal edge
+  certificate covers only one wildcard level
+  (`*.tunnel.example.com`), so two-level names
+  (`route.<id>.tunnel.example.com`) fail the TLS handshake at the
+  edge unless you buy Advanced Certificate Manager — and the proxied
+  HTTP layer terminates TLS in front of the server, which destroys
+  the blind-TLS model (the client terminates TLS locally; that is the
+  core of this protocol). Orange-cloud proxying is only an option for
+  the admin console/API separately, with the certificate depth solved
+  yourself. The two modes and `TRUSTED_PROXY_RANGES` are covered in
+  [Cloudflare in front](deploy-reference.md#cloudflare-in-front).
+- Optional: an `admin` record plus a TLS-terminating reverse proxy in
+  front of the console on :9090 — not required for the tunnel itself.
 
 ## Three steps
 

@@ -223,6 +223,55 @@ Tunnel、HAProxy）**不得**配置为向本服务端发送 PROXY protocol 头
 PROXY protocol 等价物开箱即用：客户端的逐路由 `proxy_protocol`
 选项向你的应用发出该头。
 
+## 域名的 DNS 记录
+
+无论哪种部署形态，域名都需要**两条** DNS 记录。以
+`OPENTUNNEL_DOMAIN=tunnel.example.com` 为例：
+
+| 主机记录 | 类型 | 记录值 | 用途 |
+| --- | --- | --- | --- |
+| `tunnel`（域名本身） | A（有 IPv6 加 AAAA） | 服务器公网 IP | API over TLS（SNI 域名的证书）、bridge WebSocket、向导里填的域名 |
+| `*`（即 `*.tunnel.example.com`） | A（同上，可选 AAAA） | 同一服务器 IP | 覆盖全部隧道主机名：`<id>.tunnel.example.com` 与 `<route>.<id>.tunnel.example.com`——多级覆盖见下方说明 |
+
+- **通配符记录是灵魂**——缺了它客户端能建隧道，但访客解析不了任
+  何隧道主机名。
+- **通配符天然多级覆盖。** `*.tunnel.example.com` 同时覆盖
+  `<id>.tunnel.example.com` 与 `<route>.<id>.tunnel.example.com`——
+  标签下任意深度。依据是 RFC 4592 的最近封闭节点合成语义，
+  Cloudflare 官方文档同样写明（"Wildcards are multi-level by
+  default"，见其[通配符 DNS 记录
+  参考](https://developers.cloudflare.com/dns/manage-dns-records/reference/wildcard-dns-records/)）。
+- 三个边界值得知道：
+  - **精确记录优先。** 给某个具体子域手工加过记录后，该名字及其
+    下层就不再走通配符覆盖。不要在隧道域名下加杂散记录。
+  - **`*` 必须是最左标签。** 主机记录填 `*`（子域名方案填
+    `*.tunnels`）；形如 `sub.*.domain` 的写法会被当成字面字符而
+    不是通配符。
+  - **TLS 证书无需额外操心。** 每条隧道的证书 SAN 本身就含
+    `<id>.domain` 与 `*.<id>.domain`，路由层恰好需要一级通配——
+    两级访客域名由内层通配符覆盖，与 DNS 无关。
+- 子域名方案：`tunnels.mydomain.com` 同样可用——主机记录 `tunnels`
+  与 `*.tunnels`，向导里填 `tunnels.mydomain.com`。
+- 部署后通过解析一个**两级**名字验证：
+  `nslookup test.<id>.tunnel.example.com`（或
+  `dig +short test.<id>.tunnel.example.com`）必须返回服务器 IP。
+  再用浏览器实际访问一次隧道 URL，确认出现的是该隧道自己的
+  （Let's Encrypt）证书。
+- DNS-01 的 `_acme-challenge.*` TXT 记录**自动管理**——服务端通过
+  DNS provider API 创建/删除，这正是需要凭据的原因。
+- 调试期 TTL 调短（如 300 秒）。
+- **在 Cloudflare 上，隧道域名的记录保持 DNS only（灰云）。**
+  开橙云代理后，免费的 Universal 边缘证书只覆盖一级通配
+  （`*.tunnel.example.com`），两级路由名
+  （`route.<id>.tunnel.example.com`）在边缘 TLS 握手就会失败，除非
+  付费购买 Advanced Certificate Manager——而且橙云的 HTTP 代理层
+  会在服务端之前终结 TLS，直接破坏盲 TLS 语义（客户端本地终结
+  TLS 是本协议的核心）。橙云只适合你想单独代理管理台/API 的场景
+  且自行解决证书深度。两种模式与 `TRUSTED_PROXY_RANGES` 见
+  [Cloudflare 在前](#cloudflare-在前)。
+- 可选：为 :9090 的管理台加 `admin` 记录并前置 TLS 终结反代——隧
+  道本身不依赖它。
+
 ## DNS provider 凭据
 
 `DNS_PROVIDER` 选择 provider；凭据来自环境变量（各自有对应 CLI

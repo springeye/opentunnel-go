@@ -76,6 +76,32 @@ CA). Two ways out: pass `data/local-ca.pem` to visitors
 (`--cacert`), or move to `ISSUER=acme` with a real domain — see
 [docs/acme.md](acme.md).
 
+**The client says the tunnel hostname does not resolve.**
+Tunnel visitor hostnames (`<route>.<id>.tunnel.example.com`) are
+covered only by the **wildcard** DNS record (`*` → the server's IP) —
+the plain domain A record is not enough. Wildcards are multi-level:
+`*.tunnel.example.com` covers both `<id>.tunnel.example.com` and the
+two-level visitor names (RFC 4592 closest-encloser synthesis;
+[Cloudflare's wildcard
+docs](https://developers.cloudflare.com/dns/manage-dns-records/reference/wildcard-dns-records/)
+say the same — "Wildcards are multi-level by default"). Check that
+the wildcard record exists at your DNS provider, then verify by
+resolving a two-level name: `nslookup test.<id>.tunnel.example.com`
+(or `dig +short test.<id>.tunnel.example.com`) must return the
+server IP; if it does not, either the wildcard record is missing or
+it has not propagated yet (wait out the TTL, or re-check the DNS
+panel). Two things that also break resolution: a manual record for a
+specific subdomain takes that name out of wildcard coverage (exact
+records win — don't add stray records under the tunnel domain), and
+on Cloudflare the tunnel records must be **DNS-only (grey cloud)** —
+the orange-cloud proxy's free edge certificate covers only one
+wildcard level, so two-level names fail TLS at the edge, and proxying
+terminates TLS, destroying the blind-TLS model. Finally, open a
+tunnel URL in a browser once and confirm it shows the tunnel's own
+(Let's Encrypt) certificate. The full record table lives in
+[DNS records](deploy-vps.md#dns-records) and
+[DNS records for the domain](deploy-reference.md#dns-records-for-the-domain).
+
 **The CLI cannot connect to the server.**
 `OPENTUNNEL_API` must match your path: direct connection uses
 `https://tunnel.example.com:8443` (with the port), behind SNI

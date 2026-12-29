@@ -9,10 +9,63 @@
 
 | # | 前置条件 | 是否必须 | 说明 |
 | --- | --- | --- | --- |
-| 1 | 一个你自己控制的域名，DNS A 记录指向服务器 | 签真实证书时**必须** | ACME 需要公网域名 |
-| 2 | DNS provider 的 API 凭据 | `ISSUER=acme` 时**必须** | ACME DNS-01 挑战使用；在第 3 步的 setup 向导里填写即可——**不需要** `.env`（`.env` 是跳过向导的高级路径，见[参考手册](deploy-reference.zh-CN.md)） |
-| 3 | 防火墙/安全组放行入站 TCP **8443** | **必须** | **不需要 80/443。** 用 `TLS_LISTEN` 可改成任意空闲端口 |
-| 4 | Docker + Docker Compose | **必须** | 唯一的软件前置条件 |
+| 1 | 一个你自己控制的域名，A 记录指向服务器 | 签真实证书时**必须** | ACME 需要公网域名；见下方[DNS 记录](#dns-记录) |
+| 2 | **通配符** A 记录（`*`）指向同一服务器 | **必须** | 覆盖全部隧道主机名——缺了它访客解析不了 `<id>.tunnel.example.com`；见下方[DNS 记录](#dns-记录) |
+| 3 | DNS provider 的 API 凭据 | `ISSUER=acme` 时**必须** | ACME DNS-01 挑战使用；在第 3 步的 setup 向导里填写即可——**不需要** `.env`（`.env` 是跳过向导的高级路径，见[参考手册](deploy-reference.zh-CN.md)） |
+| 4 | 防火墙/安全组放行入站 TCP **8443** | **必须** | **不需要 80/443。** 用 `TLS_LISTEN` 可改成任意空闲端口 |
+| 5 | Docker + Docker Compose | **必须** | 唯一的软件前置条件 |
+
+## DNS 记录
+
+以 `OPENTUNNEL_DOMAIN=tunnel.example.com` 为例，在 DNS 服务商处添加
+以下记录：
+
+| 主机记录 | 类型 | 记录值 | 用途 |
+| --- | --- | --- | --- |
+| `tunnel`（域名本身） | A（有 IPv6 加 AAAA） | 服务器公网 IP | API over TLS（SNI 域名的证书）、bridge WebSocket、向导里填的域名 |
+| `*`（即 `*.tunnel.example.com`） | A（同上，可选 AAAA） | 同一服务器 IP | 覆盖全部隧道主机名：`<id>.tunnel.example.com` 与 `<route>.<id>.tunnel.example.com`——多级覆盖见下方说明 |
+
+要点：
+
+- **通配符记录是灵魂。** 缺了它隧道主机名无法解析，访客访问不了
+  客户端建出的任何隧道——只有域名本身的 A 记录是不够的。
+- **通配符天然多级覆盖。** `*.tunnel.example.com` 同时覆盖
+  `<id>.tunnel.example.com` 与 `<route>.<id>.tunnel.example.com`——
+  标签下任意深度。依据是 RFC 4592 的最近封闭节点合成语义，
+  Cloudflare 官方文档同样写明（"Wildcards are multi-level by
+  default"，见其[通配符 DNS 记录
+  参考](https://developers.cloudflare.com/dns/manage-dns-records/reference/wildcard-dns-records/)）。
+- 三个边界值得知道：
+  - **精确记录优先。** 给某个具体子域手工加过记录后，该名字及其
+    下层就不再走通配符覆盖。不要在隧道域名下加杂散记录。
+  - **`*` 必须是最左标签。** 主机记录填 `*`（子域名方案填
+    `*.tunnels`）；形如 `sub.*.domain` 的写法会被当成字面字符而
+    不是通配符。
+  - **TLS 证书无需额外操心。** 每条隧道的证书 SAN 本身就含
+    `<id>.domain` 与 `*.<id>.domain`，路由层恰好需要一级通配——
+    两级访客域名由内层通配符覆盖，与 DNS 无关。
+- 部署后验证：解析一个**两级**名字，例如
+  `nslookup test.<id>.tunnel.example.com`（或
+  `dig +short test.<id>.tunnel.example.com`）。必须返回服务器 IP
+  ——这才证明通配符生效。再用浏览器实际访问一次隧道 URL，确认出
+  现的是该隧道自己的（Let's Encrypt）证书。
+- 子域名方案也支持：用 `tunnels.mydomain.com` 作域名，添加主机记
+  录 `tunnels` 与 `*.tunnels`，向导里填 `tunnels.mydomain.com`。
+- 调试期 TTL 调短（如 300 秒）；稳定后再调回去。
+- `_acme-challenge.*` 的 TXT 记录**不需要手动添加**——服务端通过
+  DNS provider API 自动创建/删除（这正是向导要凭据的原因，见
+  [DNS provider 凭据](deploy-reference.zh-CN.md#dns-provider-凭据)）。
+- **在 Cloudflare 上，隧道域名的记录保持 DNS only（灰云）。**
+  开橙云代理后，免费的 Universal 边缘证书只覆盖一级通配
+  （`*.tunnel.example.com`），两级路由名
+  （`route.<id>.tunnel.example.com`）在边缘 TLS 握手就会失败，除非
+  付费购买 Advanced Certificate Manager——而且橙云的 HTTP 代理层
+  会在服务端之前终结 TLS，直接破坏盲 TLS 语义（客户端本地终结
+  TLS 是本协议的核心）。橙云只适合你想单独代理管理台/API 的场景
+  且自行解决证书深度。两种模式与 `TRUSTED_PROXY_RANGES` 见
+  [Cloudflare 在前](deploy-reference.zh-CN.md#cloudflare-在前)。
+- 可选：为 :9090 的管理台加 `admin` 记录并前置 TLS 终结反代——隧
+  道本身不依赖它。
 
 ## 三步部署
 
