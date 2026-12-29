@@ -96,6 +96,14 @@ URL，确认出现的是该隧道自己的（Let's Encrypt）证书。完整记�
 它：`opentunnel --ca-cert data/local-ca.pem route add 4096`；
 ACME 下不需要 `--ca-cert`。
 
+**NAS 部署后隧道 URL 打不开？**
+最常见原因是 URL 缺 `:8443` 后缀：CLI 打印的路由 URL 不带端口，
+用浏览器打开或分享前要手动补上 `:8443`——见
+[非标端口（NAS 部署）](using.zh-CN.md#非标端口nas-部署)。主机名
+解析失败则检查通配符 DNS 记录；带端口仍无响应则检查路由器转发
+（WAN 8443 → NAS 8443）——见
+[端口转发](deploy-reference.zh-CN.md#路由器端口转发要不要做nas)。
+
 ## 部署后运维
 
 **怎么升级到新版本？**

@@ -48,6 +48,10 @@ export OPENTUNNEL_API=https://tunnel.example.com:8443
 opentunnel route add 4096
 ```
 
+Client-side details — including the `:8443` the printed route URL
+omits — are in
+[Using your server → Non-standard ports](using.md#non-standard-ports-nas-deployments).
+
 ## If 443 is already taken on the NAS
 
 Two ways out, one line each — details in the [reference

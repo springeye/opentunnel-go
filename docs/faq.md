@@ -110,6 +110,16 @@ local CA you must also trust it:
 `opentunnel --ca-cert data/local-ca.pem route add 4096`;
 under ACME no `--ca-cert` is needed.
 
+**A tunnel URL does not open on my NAS deployment.**
+The most common cause is the URL missing the `:8443` suffix: the CLI
+prints route URLs without a port, so append `:8443` by hand before
+opening or sharing them — see
+[Non-standard ports](using.md#non-standard-ports-nas-deployments).
+If the hostname does not resolve, check the wildcard DNS record; if
+nothing answers even with the port, check the router forward (WAN
+8443 → NAS 8443) — see
+[port forwarding](deploy-reference.md#router-port-forwarding-do-you-need-it-nas).
+
 ## Day-to-day operation
 
 **How do I upgrade to a new version?**

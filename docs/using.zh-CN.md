@@ -194,6 +194,32 @@ agent 执行：
 使用它——包括各类框架的 HMR websocket 和 dev server 暴露的调试
 端点。优先用随机路由名，控制会话时长，结束后务必 `route remove`。
 
+## 非标端口（NAS 部署）
+
+在 NAS 上，80 和 443 通常被厂商自己的面板占用，所以服务器按默认
+的非标端口运行：**8443**（TLS 中继与 API 同端口）和 **9090**（管理
+台）。服务器端的 NAS 部署见 [NAS 部署](deploy-nas.zh-CN.md)；本节
+只讲客户端侧的变化。
+
+- **`OPENTUNNEL_API` 必须带端口。** prod compose（单端口模式）用
+  `export OPENTUNNEL_API=https://tunnel.example.com:8443`；局域网
+  `serve` 试用用 `export OPENTUNNEL_API=http://192.168.1.10:8080`。
+- **CLI 打印的 URL 不含端口。** `route add` 打印的是
+  `https://<route>.<id>.tunnel.example.com`——用浏览器打开或分享
+  之前，手动补上 `:8443`（例如
+  `https://e2e.<id>.tunnel.example.com:8443/`）。OpenCode
+  `pair --remote` 打印的配对链接同理需要手动补端口。
+- **CA 信任路径不变。** `ISSUER=local` 时照旧把
+  `--ca-cert` / `OPENTUNNEL_CA_CERT` 指向服务器的
+  `data/local-ca.pem`；`ISSUER=acme` 时浏览器与 CLI 自动信任证书。
+- **远程访问只需一条路由器转发**：WAN `8443` → NAS `8443`。绝不
+  把 `9090` 转发到公网——管理台只从局域网或 SSH 隧道访问。纯局域
+  网使用完全不需要转发。
+- `--proxy-protocol` 路由的一个注意点：客户端写给你应用的头里，目
+  的端口按上游协议的 443 语义记录，在非标 relay 端口下它与访客实
+  际拨号的 `:8443` 不一致（背景见
+  [部署参考](deploy-reference.zh-CN.md#ingress-上的-proxy-protocol)）。
+
 ## 另见
 
 - **[FAQ](./faq.md)**——含客户端侧问题

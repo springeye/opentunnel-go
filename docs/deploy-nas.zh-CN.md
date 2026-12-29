@@ -46,6 +46,9 @@ export OPENTUNNEL_API=https://tunnel.example.com:8443
 opentunnel route add 4096
 ```
 
+客户端侧的细节——包括打印出的路由 URL 缺掉的 `:8443`——见
+[客户端使用 → 非标端口（NAS 部署）](using.zh-CN.md#非标端口nas-部署)。
+
 ## NAS 上 443 已被占用时
 
 两条出路，各一句话——细节见[参考手册](deploy-reference.zh-CN.md)：

@@ -214,6 +214,39 @@ colleague, or your own phone. Ask the agent to:
 > debug endpoints the dev server exposes. Prefer random route names,
 > keep the session short, and always `route remove` when finished.
 
+## Non-standard ports (NAS deployments)
+
+On a NAS, ports 80 and 443 are usually taken by the vendor's own
+panel, so the server runs on the default non-standard ports: **8443**
+(the TLS relay and the API share it) and **9090** (the admin console).
+Deploying the server on a NAS is covered in
+[NAS deployment](deploy-nas.md); this section is what changes for
+clients.
+
+- **`OPENTUNNEL_API` must carry the port.** With the prod compose
+  (single-port mode):
+  `export OPENTUNNEL_API=https://tunnel.example.com:8443`. On a LAN
+  `serve` trial: `export OPENTUNNEL_API=http://192.168.1.10:8080`.
+- **URLs printed by the CLI omit the port.** `route add` prints
+  `https://<route>.<id>.tunnel.example.com` without a port — append
+  `:8443` by hand before opening it in a browser or sharing it (say,
+  `https://e2e.<id>.tunnel.example.com:8443/`). The pairing link
+  printed by OpenCode's `pair --remote` needs the same manual fix.
+- **The CA trust path is unchanged.** Under `ISSUER=local`, point
+  `--ca-cert` / `OPENTUNNEL_CA_CERT` at the server's
+  `data/local-ca.pem` exactly as shown above; under `ISSUER=acme`,
+  browsers and the CLI trust the certificates automatically.
+- **Remote access needs one router forward**: WAN `8443` → NAS
+  `8443`. Never forward `9090` to the internet — reach the admin
+  console from the LAN or an SSH tunnel only. Pure LAN use needs no
+  forwarding at all.
+- One caveat on `--proxy-protocol` routes: the header the client
+  writes toward your application records the destination port with
+  the upstream protocol's 443 semantics, so on a non-standard relay
+  port it does not match the `:8443` the visitor actually dialed
+  (background in
+  [the deployment reference](deploy-reference.md#proxy-protocol-on-the-ingress)).
+
 ## See also
 
 - **[FAQ](faq.md)** — including client-side questions
