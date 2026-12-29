@@ -82,6 +82,10 @@ curl --resolve '<route>.<id>.localhost:8443:127.0.0.1' \
   https://<route>.<id>.localhost:8443/
 ```
 
+把本地应用暴露出去：安装官方 CLI、指向你的服务器（CA 信任、企业
+代理）、管理路由、PROXY protocol、TypeScript SDK，以及在 OpenCode
+会话中使用——见 [docs/using.zh-CN.md](docs/using.zh-CN.md)。
+
 ## 文档
 
 本文档亦有网站版本：<https://springeye.github.io/opentunnel-go/>
@@ -95,6 +99,7 @@ VPS/NAS 生产部署只需三条命令和一个浏览器向导——见
 | [docs/acme.zh-CN.md](docs/acme.zh-CN.md) | 标准 ACME 签发、DNS provider、CSR 要求、已知兼容 CA |
 | [docs/admin-console.zh-CN.md](docs/admin-console.zh-CN.md) | 账户、setup 向导、设置与重新配置、控制台各页面 |
 | [docs/deploy.zh-CN.md](docs/deploy.zh-CN.md) | 选择你的部署路径（局域网试跑 / VPS / NAS），另含参考、运维与 FAQ |
+| [docs/using.zh-CN.md](docs/using.zh-CN.md) | 客户端如何使用你的服务器：安装 CLI、指向你的服务器、路由、PROXY protocol、SDK、OpenCode |
 | [CHANGELOG.md](CHANGELOG.md) | 版本历史 |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | 构建、测试、参与贡献 |
 | [SECURITY.md](SECURITY.md) | 安全策略与漏洞报告 |

@@ -26,6 +26,9 @@ features:
   - title: 部署到 VPS
     details: 一台带域名的廉价 VPS 加一个二进制和 Docker Compose，通过 ACME 全自动签发真实证书。
     link: /zh/docs/deploy-vps.zh-CN
+  - title: 客户端接入使用
+    details: 安装官方 CLI 或 SDK、指向你的服务器，把本地应用暴露出去——也可以直接在 OpenCode 会话里完成。
+    link: /zh/docs/using.zh-CN
   - title: 家庭自托管
     details: 用自己的隧道服务器把家庭 NAS 或 homelab 服务暴露出去，流量端到端保持私密。
     link: /zh/docs/deploy-nas.zh-CN

@@ -1,0 +1,227 @@
+[English](using.md) | [简体中文](using.zh-CN.md)
+
+# Using your server from clients
+
+Deploying the server gets you the relay. To actually expose an
+application, a client runs on the machine that hosts the app: the
+official CLI, or the `@opentunnel/client` TypeScript SDK from inside
+your own process.
+
+Three concepts, briefly:
+
+- **Tunnel** — one device identity. The client generates a key pair,
+  the server signs its certificate, and the tunnel gets a hostname
+  (`<id>.<domain>`).
+- **Route** — a name under that hostname (`<route>.<id>.<domain>`)
+  mapped to a local `host:port` target on your machine.
+- **Local TLS termination** — the visitor's TLS session ends on *your*
+  machine, which holds the private key. The server only relays
+  encrypted records and never sees plaintext.
+
+**Warning: a route URL is a capability URL, not an authenticated
+endpoint.** Anyone who knows the URL can reach the application
+> behind it — there is no login prompt on the tunnel itself. Treat
+> every URL you print or send in a chat as public: use unguessable
+> route names, put your own auth in front of the application, and
+> remove the route when you are done.
+
+## Install the official CLI
+
+```bash
+curl -fsSL https://opentunnel.xyz/install | sh   # Linux and macOS
+brew install anomalyco/tap/opentunnel               # macOS (Homebrew)
+yay -S opentunnel-bin                                # Arch Linux (AUR)
+npm install -g opentunnel                                   # npm launcher package
+cargo install opentunnel-cli                        # from source, any platform
+```
+
+Prebuilt binaries are published for **Linux and macOS** on x64 and
+arm64. There is no official Windows build: on Windows, install inside
+WSL, or compile with `cargo install opentunnel-cli` from a Rust
+toolchain.
+
+## Point the CLI at your server
+
+The CLI defaults to the hosted service at `opentunnel.xyz`. For
+your own deployment, set `OPENTUNNEL_API` to the server's API
+address — the `https://<domain>` you deployed, or `http://<lan-ip>:8080`
+when the server runs in compose's `serve` HTTP mode on a LAN:
+
+```bash
+export OPENTUNNEL_API=https://tunnel.example.com
+# or on a LAN trial:
+export OPENTUNNEL_API=http://192.168.1.10:8080
+```
+
+Which certificate the API presents decides whether you need one more
+setting:
+
+- **`ISSUER=local`** (the default test CA): the API and route
+  certificates are signed by the server's local CA, which no system
+  trusts by default. Point the client at it — it is written to
+  `data/local-ca.pem` next to the database on the server; copy that
+  file to your machine:
+
+  ```bash
+  opentunnel --ca-cert /path/to/local-ca.pem route add 4096
+  # or export OPENTUNNEL_CA_CERT=/path/to/local-ca.pem once
+  ```
+
+  `up` and `route add` register the background service with that file,
+  so it keeps trusting the CA after a restart.
+
+- **`ISSUER=acme`**: certificates come from a public CA (Let's
+  Encrypt, ZeroSSL, …) and are trusted by every client out of the box.
+  No `--ca-cert` needed.
+
+### Corporate proxies
+
+If your machine reaches the internet through a TLS-inspecting corporate
+proxy whose CA is already installed system-wide, the CLI trusts it via
+the OS store — no configuration. `SSL_CERT_FILE` / `SSL_CERT_DIR`
+replace the OS store when set.
+
+For a CA that is not in the OS store, pass `--ca-cert` (or
+`OPENTUNNEL_CA_CERT`) with a PEM file as shown above. For HTTP
+proxies, the CLI follows `HTTPS_PROXY` (for an `https://` API),
+`HTTP_PROXY` (for an `http://` API), then `ALL_PROXY`, minus hosts in
+`NO_PROXY`:
+
+```bash
+HTTPS_PROXY=http://user:pass@proxy.corp:3128 opentunnel up
+```
+
+Only `http://` and `https://` proxies are supported; a SOCKS proxy
+stops the tunnel with an error. A systemd or launchd service does not
+inherit your shell's variables — put them in
+`~/.config/environment.d/proxy.conf` (systemd) or use
+`launchctl setenv` (macOS), then restart with
+`opentunnel down && opentunnel up`.
+
+## Manage routes
+
+```bash
+opentunnel route add 3000                       # <random>.<hostname> → 127.0.0.1:3000
+opentunnel route add 3000 --name api            # api.<hostname> instead of a random name
+opentunnel route add 127.0.0.1:8080 --name @    # the hostname itself
+opentunnel route remove api
+opentunnel route list
+opentunnel status                        # tunnel, routes, and connection
+opentunnel up                            # connect without adding a route
+opentunnel down                          # stop the background service
+opentunnel serve                         # foreground, for containers and debugging
+opentunnel delete --yes                  # delete the tunnel for good
+```
+
+`route add` creates the tunnel if needed, starts the background
+service, and prints the route URL. A route name is either `@` (the
+tunnel hostname itself) or a single lowercase DNS label — `api` gives
+`https://api.<id>.<domain>`.
+
+Re-adding the same target (or the same `--name`) with different
+options updates that route: `opentunnel route add 3000` after a
+PROXY-protocol route turns the header off again.
+
+Every command takes `--profile <name>` (or `OPENTUNNEL_PROFILE`) and
+defaults to the `default` profile. A profile is one tunnel, so one URL
+per device is the norm; apps using `@opentunnel/client` add their
+own routes to the same tunnel. Where systemd (Linux) or launchd
+(macOS) is available, the service is registered to start at login as
+`opentunnel-<profile>.service` / `xyz.opentunnel.<profile>`;
+elsewhere it runs as a plain background process until reboot. It
+reconnects with backoff, applies route edits within a few seconds, and
+picks up renewed certificates without dropping connections. Its log is
+shown by `opentunnel status`.
+
+Files and logs (XDG layout; defaults are `~/.config`,
+`~/.local/share`, `~/.local/state`):
+
+```text
+~/.config/opentunnel/<profile>.toml                 declarative route config, safe to commit
+~/.local/share/opentunnel/<profile>/                identity and credentials — never commit
+~/.local/state/opentunnel/<profile>/daemon.log      service log
+~/.local/state/opentunnel/<profile>/last-error.json last failure, for diagnosing
+```
+
+## PROXY protocol
+
+```bash
+opentunnel route add 3000 --proxy-protocol v2   # v1 or v2
+```
+
+`--proxy-protocol` writes a PROXY protocol header with the visitor's
+address and port before each connection's data, leaving the data
+unchanged. Use it when the target application needs to see the
+visitor's real IP (for logging, rate limiting, or access control) and
+is configured to expect the header. The target must listen on
+loopback; an application that does not parse the header will see it as
+garbage prefix bytes.
+
+## TypeScript SDK
+
+`@opentunnel/client` does the same from inside a Node, Bun or Deno
+process — TLS terminates in your process, no separate binary:
+
+```ts
+import { create } from "@opentunnel/client"
+
+const client = create({ api: "https://tunnel.example.com" })
+const connection = await client.tunnel.connect({
+  routes: { api: "127.0.0.1:3000" },
+})
+console.log(connection.urls.api) // https://api.<id>.tunnel.example.com
+```
+
+`connect` resolves once the bridge first attaches and reconnects with
+backoff until `connection.close()`. `connection.setRoutes({ … })`
+edits routes at runtime. With `ISSUER=local`, the runtime must trust
+the server's local CA (for Node:
+`NODE_EXTRA_CA_CERTS=/path/to/local-ca.pem`); corporate-proxy
+considerations are in the SDK README. The SDK shares the on-disk
+layout with the CLI, so a tunnel created by one can be used by the
+other.
+
+## Exposing a dev server from an OpenCode session
+
+You have OpenCode running an agent on a project with a dev server
+(say, Vite on port 5173) and want to show the result to someone — a
+colleague, or your own phone. Ask the agent to:
+
+1. **Expose the port** — the agent runs:
+
+   ```bash
+   OPENTUNNEL_API=https://tunnel.example.com \
+   OPENTUNNEL_CA_CERT=/path/to/local-ca.pem \
+   opentunnel route add 5173 --name preview
+   ```
+
+   (omit `--name preview` for an unguessable random route, omit the
+   `CA` variable when the server uses `ISSUER=acme`).
+
+2. **Share the printed URL** — the command prints
+   `https://preview.<id>.tunnel.example.com`. Send it to the person,
+   or open it on your phone: it now serves your local dev server.
+
+3. **Clean up when done** — the URL works for as long as the route
+   exists, so have the agent run:
+
+   ```bash
+   opentunnel route remove preview
+   ```
+
+**Warning: the dev server is now on the public internet.** Anyone holding the
+> URL can use it — including frameworks' HMR websockets and any
+> debug endpoints the dev server exposes. Prefer random route names,
+> keep the session short, and always `route remove` when finished.
+
+## See also
+
+- **[FAQ](faq.md)** — including client-side questions
+- **[Deploy reference](deploy-reference.md)** — every environment
+  variable the server takes, including `OPENTUNNEL_DOMAIN`,
+  `HTTP_LISTEN`, `HTTP_MODE`
+- **[Operations](operations.md)** — backups, upgrades,
+  reconfiguration, accounts
+- Upstream client documentation: the CLI's and SDK's READMEs in the
+  [upstream repository](https://github.com/anomalyco/opentunnel)
+  remain the authority on client behavior.

@@ -26,6 +26,9 @@ features:
   - title: Deploy on a VPS
     details: One binary and Docker Compose on a cheap VPS with a domain gives you real certificates via ACME, fully automated.
     link: /docs/deploy-vps
+  - title: Use it from your clients
+    details: Install the official CLI or SDK, point it at your server, and expose a local app — including straight from an OpenCode session.
+    link: /docs/using
   - title: Self-host at home
     details: Expose your home NAS or homelab services through your own tunnel server, keeping traffic private end to end.
     link: /docs/deploy-nas

@@ -29,6 +29,9 @@ docker compose -f docker-compose.prod.yml up -d
   与密码重置：[operations.zh-CN.md](operations.zh-CN.md)
 - **FAQ**——[faq.zh-CN.md](faq.zh-CN.md)
 - 配置变量：[configuration.zh-CN.md](configuration.zh-CN.md)
+- **客户端使用**——服务器装好了，想把第一个本地应用暴露出去？安装
+  官方 CLI、指向你的服务器、管理路由，以及 SDK 与 OpenCode 用法：
+  [using.zh-CN.md](using.zh-CN.md)
 
 ## 用 Docker Compose 与 .env 自托管
 

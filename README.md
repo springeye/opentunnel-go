@@ -91,6 +91,11 @@ curl --resolve '<route>.<id>.localhost:8443:127.0.0.1' \
   https://<route>.<id>.localhost:8443/
 ```
 
+Expose your local apps: installing the official CLI, pointing it at
+your server (CA trust, corporate proxies), managing routes, PROXY
+protocol, the TypeScript SDK and using it from an OpenCode session —
+see [docs/using.md](docs/using.md).
+
 ## Documentation
 
 This documentation is also available as a website:
@@ -106,6 +111,7 @@ path](docs/deploy.md).
 | [docs/acme.md](docs/acme.md) | Standard ACME issuance, DNS providers, CSR requirements, known-compatible CAs |
 | [docs/admin-console.md](docs/admin-console.md) | Accounts, setup wizard, settings and reconfiguration, console pages |
 | [docs/deploy.md](docs/deploy.md) | Choose your deployment path (LAN trial / VPS / NAS), plus a reference, operations and FAQ |
+| [docs/using.md](docs/using.md) | Using your server from clients: install the CLI, point it at your server, routes, PROXY protocol, SDK, OpenCode |
 | [CHANGELOG.md](CHANGELOG.md) | Release history |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Building, testing, contributing |
 | [SECURITY.md](SECURITY.md) | Security policy and reporting |

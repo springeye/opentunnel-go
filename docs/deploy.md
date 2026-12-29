@@ -32,6 +32,9 @@ wizard.
   [operations.md](operations.md)
 - **FAQ** — [faq.md](faq.md)
 - Configuration variables: [configuration.md](configuration.md)
+- **Client usage** — installed the server and want to expose your
+  first local app? Install the official CLI, point it at your server,
+  manage routes, use the SDK or OpenCode: [using.md](using.md)
 
 ## Self-hosting with Docker Compose and .env
 

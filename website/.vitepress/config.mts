@@ -37,6 +37,7 @@ export default defineConfig({
                 { text: 'Configuration', link: '/docs/configuration' },
                 { text: 'Certificates & ACME', link: '/docs/acme' },
                 { text: 'Admin console', link: '/docs/admin-console' },
+                { text: 'Client usage', link: '/docs/using' },
               ],
             },
             {
@@ -92,6 +93,7 @@ export default defineConfig({
                 { text: '配置参考', link: '/zh/docs/configuration.zh-CN' },
                 { text: '证书与 ACME', link: '/zh/docs/acme.zh-CN' },
                 { text: '管理控制台', link: '/zh/docs/admin-console.zh-CN' },
+                { text: '客户端使用', link: '/zh/docs/using.zh-CN' },
               ],
             },
             {

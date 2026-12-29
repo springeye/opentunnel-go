@@ -1,0 +1,204 @@
+[English](using.md) | [简体中文](using.zh-CN.md)
+
+# 客户端如何使用你的服务器
+
+部署完成得到的是中继服务。要真正把一个应用暴露出去，还需要在应用所在
+的机器上运行一个客户端：官方 CLI，或者在你自己的进程里使用
+`@opentunnel/client` TypeScript SDK。
+
+三个概念，快速回顾：
+
+- **Tunnel（隧道）**——一个设备身份。客户端生成密钥对，服务器为其
+  签发证书，隧道获得一个主机名（`<id>.<domain>`）。
+- **Route（路由）**——主机名下的一个名字（`<route>.<id>.<domain>`），
+  映射到你机器上的一个本地 `host:port` 目标。
+- **本地 TLS 终结**——访客的 TLS 会话终结在**你的**机器上，私钥也在
+  你手里。服务器只转发加密记录，永远看不到明文。
+
+**警告：route URL 是能力 URL（capability URL），不是经过认证的
+端点。**任何知道 URL 的人都能访问它背后的应用——隧道本身没有登录
+环节。把每一个你打印出来或发到聊天里的 URL 都当作公开的：路由名用
+不可猜测的随机名，给应用自己加一层认证，用完就删路由。
+
+## 安装官方 CLI
+
+```bash
+curl -fsSL https://opentunnel.xyz/install | sh   # Linux 与 macOS
+brew install anomalyco/tap/opentunnel               # macOS（Homebrew）
+yay -S opentunnel-bin                                # Arch Linux（AUR）
+npm install -g opentunnel                                   # npm 启动器包
+cargo install opentunnel-cli                        # 源码编译，全平台
+```
+
+官方预编译二进制只发布 **Linux 与 macOS**（x64 / arm64）。没有官方
+Windows 版本：Windows 用户请在 WSL 里安装，或用 Rust 工具链
+`cargo install opentunnel-cli` 自行编译。
+
+## 把 CLI 指向你的服务器
+
+CLI 默认连官方托管服务 `opentunnel.xyz`。自建部署时，把
+`OPENTUNNEL_API` 设为服务器的 API 地址——你部署的
+`https://<域名>`；或局域网试用时 compose `serve` HTTP 模式下的
+`http://<局域网IP>:8080`：
+
+```bash
+export OPENTUNNEL_API=https://tunnel.example.com
+# 或局域网试用：
+export OPENTUNNEL_API=http://192.168.1.10:8080
+```
+
+API 用的证书决定你是否还需要一步设置：
+
+- **`ISSUER=local`**（默认的本地测试 CA）：API 和路由证书都由服务器
+  的本地 CA 签发，任何系统默认都不信任它。让客户端指向这个 CA——
+  它写在服务器数据库旁的 `data/local-ca.pem`；把这个文件拷到你
+  的机器上：
+
+  ```bash
+  opentunnel --ca-cert /path/to/local-ca.pem route add 4096
+  # 或一次性 export OPENTUNNEL_CA_CERT=/path/to/local-ca.pem
+  ```
+
+  `up` 和 `route add` 会把该文件一并注册进后台服务，重启后仍然
+  信任这个 CA。
+
+- **`ISSUER=acme`**：证书来自公共 CA（Let's Encrypt、ZeroSSL 等），
+  所有客户端开箱即信，不需要 `--ca-cert`。
+
+### 企业代理环境
+
+如果你的机器经一台系统级已装好其 CA 的 TLS 检查代理上网，CLI 通过
+操作系统信任库直接信任它——无需配置。设置 `SSL_CERT_FILE` /
+`SSL_CERT_DIR` 则会替换系统信任库。
+
+对不在系统信任库里的 CA，按上文传 `--ca-cert`（或
+`OPENTUNNEL_CA_CERT`）指定 PEM 文件。HTTP 代理方面，CLI 依次遵循
+`HTTPS_PROXY`（`https://` API）、`HTTP_PROXY`（`http://` API）、
+`ALL_PROXY`，`NO_PROXY` 中的主机除外：
+
+```bash
+HTTPS_PROXY=http://user:pass@proxy.corp:3128 opentunnel up
+```
+
+仅支持 `http://` 与 `https://` 代理；SOCKS 代理会让隧道直接报错
+停止。systemd / launchd 服务不继承你 shell 的环境变量——systemd
+写进 `~/.config/environment.d/proxy.conf`，macOS 用
+`launchctl setenv`，然后用 `opentunnel down && opentunnel up`
+重启服务。
+
+## 管理路由
+
+```bash
+opentunnel route add 3000                       # <随机名>.<主机名> → 127.0.0.1:3000
+opentunnel route add 3000 --name api            # 改用 api.<主机名>
+opentunnel route add 127.0.0.1:8080 --name @    # 主机名本身
+opentunnel route remove api
+opentunnel route list
+opentunnel status                        # 隧道、路由与连接状态
+opentunnel up                            # 只连接，不加路由
+opentunnel down                          # 停止后台服务
+opentunnel serve                         # 前台运行，用于容器与调试
+opentunnel delete --yes                  # 永久删除隧道
+```
+
+`route add` 在需要时创建隧道、启动后台服务，并打印路由 URL。路由名
+要么是 `@`（主机名本身），要么是单个全小写 DNS 标签——`api` 得到
+`https://api.<id>.<domain>`。
+
+对同一目标（或同一 `--name`）用不同选项再次 `route add` 会更新该
+路由：在一条 PROXY protocol 路由之后再执行
+`opentunnel route add 3000`，等于把头关掉。
+
+每条命令都接受 `--profile <name>`（或 `OPENTUNNEL_PROFILE`），默认
+`default` profile。一个 profile 就是一条隧道，所以一台设备一个 URL
+是常态；使用 `@opentunnel/client` 的应用会往同一条隧道加
+自己的路由。在有 systemd（Linux）或 launchd（macOS）的平台上，服务
+会注册为登录自启的 `opentunnel-<profile>.service` /
+`xyz.opentunnel.<profile>`；其他环境（如容器）里则以普通
+后台进程运行，直到重启。服务带退避自动重连，几秒内应用路由变更，
+并在证书续期时不掉线更换证书。服务日志可用 `opentunnel status`
+查看。
+
+文件与日志（XDG 布局；默认值为 `~/.config`、`~/.local/share`、
+`~/.local/state`）：
+
+```text
+~/.config/opentunnel/<profile>.toml                 声明式路由配置，可提交
+~/.local/share/opentunnel/<profile>/                身份与凭证——绝不提交
+~/.local/state/opentunnel/<profile>/daemon.log      服务日志
+~/.local/state/opentunnel/<profile>/last-error.json 最近一次失败，用于诊断
+```
+
+## PROXY protocol
+
+```bash
+opentunnel route add 3000 --proxy-protocol v2   # v1 或 v2
+```
+
+`--proxy-protocol` 在每条连接的数据之前写入一段 PROXY protocol 头，
+携带访客的地址与端口，数据本身不变。适用于目标应用需要看到访客真实
+IP（日志、限流、访问控制）且已配置为解析该头的场景。目标必须监听在
+loopback 上；不解析该头的应用会把头当作数据前缀的乱码。
+
+## TypeScript SDK
+
+`@opentunnel/client` 在 Node、Bun 或 Deno 进程内做同样的事——
+TLS 在你的进程里终结，无需独立二进制：
+
+```ts
+import { create } from "@opentunnel/client"
+
+const client = create({ api: "https://tunnel.example.com" })
+const connection = await client.tunnel.connect({
+  routes: { api: "127.0.0.1:3000" },
+})
+console.log(connection.urls.api) // https://api.<id>.tunnel.example.com
+```
+
+`connect` 在桥接首次接入时 resolve，之后带退避自动重连，直到
+`connection.close()`。`connection.setRoutes({ … })` 可在运行时修改
+路由。`ISSUER=local` 时需要让运行时信任服务器的本地 CA（Node 用
+`NODE_EXTRA_CA_CERTS=/path/to/local-ca.pem`）；企业代理相关内容见
+SDK README。SDK 与 CLI 共享磁盘布局，一方创建的隧道另一方可以直接
+使用。
+
+## 在 OpenCode 会话里暴露开发服务器
+
+你正在用 OpenCode 让 agent 开发一个带 dev server 的项目（比如跑在
+5173 端口的 Vite），想把结果给别人看——同事，或你自己的手机。让
+agent 执行：
+
+1. **暴露端口**——agent 运行：
+
+   ```bash
+   OPENTUNNEL_API=https://tunnel.example.com \
+   OPENTUNNEL_CA_CERT=/path/to/local-ca.pem \
+   opentunnel route add 5173 --name preview
+   ```
+
+   （要不可猜测的随机路由就省略 `--name preview`；服务器用
+   `ISSUER=acme` 时省略 `CA` 变量。）
+
+2. **分享打印出的 URL**——命令会打印
+   `https://preview.<id>.tunnel.example.com`。发给对方，或在手机上
+   打开：它现在就是你的本地 dev server。
+
+3. **结束后清理**——只要路由还在，URL 就一直有效，所以结束时让
+   agent 执行：
+
+   ```bash
+   opentunnel route remove preview
+   ```
+
+**警告：dev server 此刻已经暴露在公网上。**任何持有 URL 的人都能
+使用它——包括各类框架的 HMR websocket 和 dev server 暴露的调试
+端点。优先用随机路由名，控制会话时长，结束后务必 `route remove`。
+
+## 另见
+
+- **[FAQ](./faq.md)**——含客户端侧问题
+- **[部署参考](./deploy-reference.md)**——服务器全部环境变量，包括
+  `OPENTUNNEL_DOMAIN`、`HTTP_LISTEN`、`HTTP_MODE`
+- **[运维手册](./operations.md)**——备份、升级、重新配置、账号
+- 上游客户端文档：[上游仓库](https://github.com/anomalyco/opentunnel)
+  中 CLI 与 SDK 的 README 仍是客户端行为的权威来源。
